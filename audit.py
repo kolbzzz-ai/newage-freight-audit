@@ -357,18 +357,210 @@ def confound_notes(shipments):
     return lines
 
 
-# Rule-based recommended actions for the late carriers and severe-damage SKUs found.
+# Rule-based actions for late carriers and severe-damage SKUs, each with an owner and a measure.
 def recommended_actions(perf_by_type, sku_table):
     actions = []
     late = perf_by_type[perf_by_type["Late_Rate_Pct"] >= rules.LATE_PATTERN_RATE_PCT]
     for _, row in late.iterrows():
-        actions.append(rules.LATE_CARRIER_ACTION.format(
-            carrier=row["Carrier"], delivery_type=row["Delivery_Type"]
-        ))
+        fields = {"carrier": row["Carrier"], "delivery_type": row["Delivery_Type"]}
+        actions.append({
+            "action": rules.LATE_CARRIER_ACTION.format(**fields),
+            "owner": rules.LATE_CARRIER_OWNER,
+            "measure": rules.LATE_CARRIER_MEASURE.format(**fields),
+        })
     severe = sku_table[sku_table["Severe_Damage"]]
     if not severe.empty:
-        actions.append(rules.DAMAGE_SKU_ACTION.format(skus=", ".join(severe["Product_Name"])))
+        actions.append({
+            "action": rules.DAMAGE_SKU_ACTION.format(skus=", ".join(severe["Product_Name"])),
+            "owner": rules.DAMAGE_SKU_OWNER,
+            "measure": rules.DAMAGE_SKU_MEASURE,
+        })
     return actions
+
+
+# Each damaged-on-arrival order with its SKU's damage rate, and whether damage follows the product or one carrier.
+def damage_on_arrival_links(outcomes, sku_table):
+    damaged = outcomes[outcomes["Damaged"]].merge(sku_table, on="SKU")
+    lines = []
+    for _, row in damaged.iterrows():
+        level = "severe" if row["Severe_Damage"] else "elevated" if row["Elevated_Damage"] else "normal"
+        lines.append(
+            f"Order {row['Order_ID']} ({row['Carrier']}) arrived damaged: {row['Product_Name']}, "
+            f"a SKU with {level} damage ({row['Damage_Rate_Pct']:g}% overall)."
+        )
+    carriers = damaged["Carrier"].nunique()
+    if carriers > 1 and damaged["Elevated_Damage"].all():
+        lines.append(
+            f"The damaged orders came from {carriers} different carriers, and every damaged SKU already has "
+            "elevated damage: the problem follows the product, so packaging is the first fix, not one carrier."
+        )
+    return lines
+
+
+# Share of returned units on SKUs whose main return reason is damage.
+def damage_driven_returns(sku_table):
+    is_damage = sku_table["Return_Reason_Primary"] == "Damage"
+    damage_units = int(sku_table.loc[is_damage, "Total_Returned_90d"].sum())
+    all_units = int(sku_table["Total_Returned_90d"].sum())
+    return {"damage_units": damage_units, "all_units": all_units,
+            "pct": round(damage_units / all_units * 100, 1)}
+
+
+# --- Cost recommendations ----------------------------------------------------
+
+# Cost action: the carrier with the most $ over contract, with a yearly estimate.
+def top_overbiller(audited, scorecard, shipments, sku_table):
+    carrier = scorecard.iloc[0]["Carrier"]
+    invoices = audited[audited["Carrier"] == carrier]
+    over = invoices.loc[invoices["OVERBILLED"], "Variance_USD"]
+    average = over.sum() / len(invoices)
+    carrier_skus = shipments.loc[shipments["Carrier"] == carrier, "SKU"].unique()
+    yearly_units = sku_table.loc[sku_table["SKU"].isin(carrier_skus), "Total_Shipped_90d"].sum() * rules.PERIODS_PER_YEAR
+    fields = {"carrier": carrier, "count": int(invoices["Flagged"].sum())}
+    return {
+        "title": f"Fix {carrier} billing",
+        "finding": f"{len(over)} of {len(invoices)} {carrier} invoices are over contract: "
+                   f"${over.sum():,.2f} in the sample, ${average:,.2f} per invoice on average.",
+        "sample_usd": round(over.sum(), 2),
+        "annual_usd": round(average * yearly_units, 0),
+        "annual_basis": f"${average:,.2f} average over contract × {yearly_units:,.0f} units a year of the SKUs "
+                        f"{carrier} carries (90-day units × {rules.PERIODS_PER_YEAR}), assuming one invoice "
+                        "per unit billed like the sample.",
+        "action": rules.TOP_OVERBILLER_ACTION.format(**fields),
+        "owner": rules.TOP_OVERBILLER_OWNER,
+        "measure": rules.TOP_OVERBILLER_MEASURE.format(**fields),
+    }
+
+
+# What one light curbside shipment costs under each LTL carrier's contract (minimum charge + fuel).
+def light_shipment_cost(rates):
+    ltl = rates[rates["Mode"] == "LTL"].set_index("Carrier")
+    cost = (ltl["Min_Charge"] * (1 + ltl["Fuel_Surcharge_Pct"] / 100)).round(2)
+    return cost.sort_values().rename("Light_Shipment_Cost").reset_index()
+
+
+# Cost action: per-weight LTL invoices all hit the minimum charge, so the minimum is the number to negotiate.
+def minimum_charge_exposure(audited, rates, sku_table, annual_spend):
+    rate = rates.set_index("Carrier")
+    valid = audited[~audited["DUPLICATE"]]
+    per_weight = valid[valid["Carrier"].map(rate["Rate_Type"]) == "Per_CWT"]
+    at_minimum = int((per_weight["Base"] == per_weight["Carrier"].map(rate["Min_Charge"])).sum())
+    weight_rated = rate[rate["Rate_Type"] == "Per_CWT"]
+    break_even_lbs = (weight_rated["Min_Charge"] / weight_rated["Base_Rate_Per_CWT"] * 100).min()
+
+    costs = light_shipment_cost(rates)
+    best_carrier, best_cost = costs.iloc[0]["Carrier"], costs.iloc[0]["Light_Shipment_Cost"]
+    curbside = valid[(valid["Delivery_Type"] == "Curbside") & valid["Carrier"].isin(costs["Carrier"])]
+    current = curbside["Base"] + curbside["Fuel"]
+    saving = (current - best_cost).clip(lower=0).sum()
+    saving_pct = saving / current.sum()
+    fields = {"best_carrier": best_carrier, "best_cost": best_cost}
+    return {
+        "title": "Negotiate the minimum charge, not the rate",
+        "finding": f"{at_minimum} of {len(per_weight)} per-weight LTL invoices were billed at the carrier's minimum "
+                   f"charge. A shipment must weigh about {break_even_lbs:,.0f} lb before the per-weight rate "
+                   f"matters, and NewAge's heaviest SKU is {sku_table['Weight_lbs'].max():g} lb. The cost of a light "
+                   f"curbside shipment ranges from ${costs['Light_Shipment_Cost'].min():,.2f} to "
+                   f"${costs['Light_Shipment_Cost'].max():,.2f} depending on the carrier.",
+        "sample_usd": round(saving, 2),
+        "annual_usd": round(saving_pct * annual_spend * rules.CURBSIDE_SHARE, 0),
+        "annual_basis": f"Bringing every curbside LTL shipment in the sample to ${best_cost:,.2f} saves "
+                        f"{saving_pct:.1%}; × ${annual_spend:,.0f} annual spend (placeholder) × "
+                        f"{rules.CURBSIDE_SHARE:.0%} curbside share. A rough upper bound.",
+        "action": rules.MINIMUM_CHARGE_ACTION.format(**fields),
+        "owner": rules.MINIMUM_CHARGE_OWNER,
+        "measure": rules.MINIMUM_CHARGE_MEASURE,
+        "table": costs,
+    }
+
+
+# Cost action (incidentals): duplicates and disallowed accessorials as a share of billed spend.
+def incidental_leakage(audited, annual_spend):
+    duplicates = audited.loc[audited["DUPLICATE"], "Leakage_USD"].sum()
+    accessorials = audited.loc[audited["ACCESSORIAL_NOT_ALLOWED"] & ~audited["DUPLICATE"], "Leakage_USD"].sum()
+    share = (duplicates + accessorials) / audited["Billed_Amount"].sum()
+    return {
+        "title": "Stop incidental leakage before payment",
+        "finding": f"Duplicates (${duplicates:,.2f}) and disallowed accessorials (${accessorials:,.2f}) are "
+                   f"{share:.1%} of billed spend in the sample.",
+        "sample_usd": round(duplicates + accessorials, 2),
+        "annual_usd": round(share * annual_spend, 0),
+        "annual_basis": f"{share:.1%} × ${annual_spend:,.0f} annual spend (placeholder). NewAge built the sample "
+                        "to contain errors, so the real rate is likely lower.",
+        "action": rules.LEAKAGE_ACTION,
+        "owner": rules.LEAKAGE_OWNER,
+        "measure": rules.LEAKAGE_MEASURE,
+    }
+
+
+# The cost recommendations, in order, for a given annual spend.
+def cost_recommendations(data, results, annual_spend=rules.ANNUAL_FREIGHT_SPEND_ESTIMATE):
+    return [
+        top_overbiller(results["audited"], results["scorecard"], data["shipments"], results["skus"]),
+        minimum_charge_exposure(results["audited"], data["rates"], results["skus"], annual_spend),
+        incidental_leakage(results["audited"], annual_spend),
+    ]
+
+
+# --- Summary -----------------------------------------------------------------
+
+# The headline numbers for each of NewAge's three priorities.
+def priority_summary(audited, scorecard, perf_by_type):
+    over_contract = audited[audited["Leakage_Type"] == "Over contract rate"]
+    incidentals = audited[audited["Leakage_Type"].isin(["Duplicate invoice", "Accessorial not allowed"])]
+    late = perf_by_type[perf_by_type["Late_Rate_Pct"] >= rules.LATE_PATTERN_RATE_PCT]
+    top = scorecard.iloc[0]
+    return {
+        "over_contract_usd": round(over_contract["Leakage_USD"].sum(), 2),
+        "over_contract_invoices": len(over_contract),
+        "top_carrier": top["Carrier"],
+        "top_carrier_usd": top["Over_USD"],
+        "duplicates": int(audited["DUPLICATE"].sum()),
+        "bad_accessorials": int(audited["ACCESSORIAL_NOT_ALLOWED"].sum()),
+        "incidentals_usd": round(incidentals["Leakage_USD"].sum(), 2),
+        "late_carriers": late[["Carrier", "Delivery_Type", "Late", "Delivered", "Avg_Days_Late"]].to_dict("records"),
+        "damaged_orders": int(perf_by_type["Damaged"].sum()),
+        "repeat_issue_carriers": list(scorecard.loc[scorecard["Repeat_Issue"], "Carrier"]),
+    }
+
+
+# Minutes a person would spend auditing these invoices by hand, and hours per 1,000 invoices.
+def time_saved(invoice_count, minutes_per_invoice=rules.MANUAL_MINUTES_PER_INVOICE):
+    return {"manual_minutes": invoice_count * minutes_per_invoice,
+            "hours_per_1000": round(1000 * minutes_per_invoice / 60, 1)}
+
+
+# --- Answer key check --------------------------------------------------------
+
+# Compare the tool's findings with NewAge's own notes. This is the ONLY place Notes are read,
+# after the audit has run, so the tool's findings can be checked against the answer key.
+def answer_key_check(invoices, audited):
+    notes = invoices.loc[invoices["Notes"].fillna("").str.startswith("Flagged"), ["Invoice_ID", "Notes"]]
+    table = notes.merge(audited[["Invoice_ID", "Flagged", "Leakage_USD", "Reason"]], on="Invoice_ID")
+    table["Note_Amount"] = table["Notes"].str.extract(r"\$\s?([\d,]+(?:\.\d+)?)")[0].str.replace(",", "").astype(float)
+    table["Comment"] = table.apply(answer_key_comment, axis=1)
+    extra = audited.loc[audited["Flagged"] & ~audited["Invoice_ID"].isin(notes["Invoice_ID"]), "Invoice_ID"]
+    return {
+        "table": table,
+        "newage_count": len(table),
+        "tool_found": int(table["Flagged"].sum()),
+        "extra_invoices": list(extra),
+    }
+
+
+# Explain where the tool's dollar figure differs from the one in NewAge's note.
+def answer_key_comment(row):
+    if pd.isna(row["Note_Amount"]):
+        return "Match."
+    gap = row["Leakage_USD"] - row["Note_Amount"]
+    if abs(gap) <= 0.2 * row["Note_Amount"]:
+        return "Match."
+    comment = (f"NewAge's note says about ${row['Note_Amount']:,.0f}; the rate table gives "
+               f"${row['Leakage_USD']:,.2f}, a ${abs(gap):,.0f} difference.")
+    if "white-glove charge" in row["Reason"]:
+        comment += (" That gap matches a white-glove charge that isn't in the rate table. "
+                    "Question for NewAge: is there an off-contract white-glove fee?")
+    return comment
 
 
 # --- Everything at once ------------------------------------------------------
@@ -378,14 +570,20 @@ def run_audit(data):
     audited = audit_invoices(data["invoices"], data["rates"], data["shipments"])
     perf_by_type = delivery_performance(data["shipments"], by=("Carrier", "Delivery_Type"))
     skus = sku_damage_returns(data["skus"])
+    outcomes = shipment_outcomes(data["shipments"])
+    scorecard = carrier_scorecard(audited, data["shipments"])
     return {
         "audited": audited,
-        "scorecard": carrier_scorecard(audited, data["shipments"]),
+        "scorecard": scorecard,
         "perf_by_type": perf_by_type,
         "skus": skus,
         "late_patterns": late_patterns(perf_by_type),
         "damage_patterns": damage_patterns(skus),
         "confound_notes": confound_notes(data["shipments"]),
         "actions": recommended_actions(perf_by_type, skus),
-        "shipments": shipment_outcomes(data["shipments"]),
+        "shipments": outcomes,
+        "damage_links": damage_on_arrival_links(outcomes, skus),
+        "damage_returns": damage_driven_returns(skus),
+        "priorities": priority_summary(audited, scorecard, perf_by_type),
+        "answer_key": answer_key_check(data["invoices"], audited),
     }

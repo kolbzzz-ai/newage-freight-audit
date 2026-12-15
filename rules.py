@@ -64,14 +64,62 @@ LATE_PATTERN_RATE_PCT = 50
 # A carrier with this many flagged invoices or more has a "repeat issue".
 REPEAT_ISSUE_MIN_FLAGS = 2
 
+# --- Annualizing (estimates, clearly labeled in the app) ---------------------
+
+# PLACEHOLDER annual outbound freight spend, used only to turn a % found in the
+# sample into a yearly $ estimate. Replace with NewAge's real number (editable in the app).
+ANNUAL_FREIGHT_SPEND_ESTIMATE = 10_000_000
+
+# Share of deliveries that are curbside. Source: NewAge's brief (85% curbside / 15% white-glove).
+CURBSIDE_SHARE = 0.85
+
+# The SKU file covers 90 days, so x4 gives a year.
+PERIODS_PER_YEAR = 4
+
+# Time for a person to audit one invoice by hand (minutes). ASSUMPTION, editable in the app.
+MANUAL_MINUTES_PER_INVOICE = 5
+
+# --- Owners (from the team in NewAge's brief) --------------------------------
+
+CLAIMS_OWNER = "Exceptions Team Lead (Claims Coordinators)"
+CARRIER_OWNER = "Senior Transportation Manager (Transportation Coordinators)"
+RETURNS_OWNER = "Returns Team Lead, with the warehouse"
+
 # --- Recommended actions (plain text shown in the app; edit freely) ----------
+# Each action has an owner and a measure checked at 30 days.
 
 LATE_CARRIER_ACTION = (
     "Put {carrier} on a performance plan for {delivery_type} with a 30-day "
     "on-time target, and qualify a second {delivery_type} carrier."
 )
+LATE_CARRIER_OWNER = CARRIER_OWNER
+LATE_CARRIER_MEASURE = "{delivery_type} on-time rate for {carrier}: target 90% or better within 30 days."
 
 DAMAGE_SKU_ACTION = (
     "Review packing and palletizing at the warehouse for {skus} first, and "
     "add photo-at-pickup to carrier terms."
 )
+DAMAGE_SKU_OWNER = RETURNS_OWNER
+DAMAGE_SKU_MEASURE = "Damage rate on these SKUs, tracked monthly: target half of today's rate within 90 days."
+
+TOP_OVERBILLER_ACTION = (
+    "Dispute the {count} flagged {carrier} invoices, get the white-glove service charge written "
+    "into the contract at an agreed rate, and rebid the lane if it isn't resolved within 30 days."
+)
+TOP_OVERBILLER_OWNER = CLAIMS_OWNER + " for disputes; " + CARRIER_OWNER + " for the contract"
+TOP_OVERBILLER_MEASURE = "{carrier} $ over contract per invoice: target $0 within 60 days; credits recovered on flagged invoices."
+
+MINIMUM_CHARGE_ACTION = (
+    "Use the ${best_cost:,.2f} that {best_carrier} charges for a light curbside shipment as the "
+    "benchmark to renegotiate the minimum charge with the other LTL carriers. Don't simply move volume to "
+    "{best_carrier}: check its billing and damage record first."
+)
+MINIMUM_CHARGE_OWNER = CARRIER_OWNER
+MINIMUM_CHARGE_MEASURE = "Contract cost of a light curbside shipment (minimum + fuel) at each LTL carrier."
+
+LEAKAGE_ACTION = (
+    "Run this audit on every invoice before payment: hold duplicates and disallowed accessorials "
+    "automatically, and have a coordinator approve each dispute before it's sent."
+)
+LEAKAGE_OWNER = CLAIMS_OWNER
+LEAKAGE_MEASURE = "Duplicates and invalid accessorials paid: target $0; share caught before payment: 100%."

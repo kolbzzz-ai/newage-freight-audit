@@ -109,5 +109,56 @@ def test_patterns_and_actions(data, perf_by_type):
     assert len(late) == 1 and "Northbridge Carriers, White-Glove: 5 of 5" in late[0]
     assert any("Northbridge Carriers carries every White-Glove order" in n for n in audit.confound_notes(data["shipments"]))
     actions = audit.recommended_actions(perf_by_type, skus)
-    assert any("performance plan" in a and "Northbridge" in a for a in actions)
-    assert any("Outdoor Daybed Swing" in a for a in actions)
+    assert any("performance plan" in a["action"] and "Northbridge" in a["action"] for a in actions)
+    assert any("Outdoor Daybed Swing" in a["action"] for a in actions)
+    assert all(a["owner"] and a["measure"] for a in actions)
+
+
+# --- Step 5: recommendations, summary, answer key ----------------------------
+
+@pytest.fixture(scope="module")
+def full(data):
+    return audit.run_audit(data)
+
+
+def test_damaged_orders_linked_to_high_damage_skus(full):
+    links = full["damage_links"]
+    assert any("NA100241" in line and "Fire Pit" in line for line in links)
+    assert any("NA100243" in line and "Grill" in line for line in links)
+    assert "follows the product" in links[-1]
+
+
+def test_damage_driven_return_share(full):
+    assert full["damage_returns"] == {"damage_units": 173, "all_units": 206, "pct": 84.0}
+
+
+def test_cost_recommendations(data, full):
+    northbridge, minimum, leakage = audit.cost_recommendations(data, full, annual_spend=10_000_000)
+    assert northbridge["sample_usd"] == pytest.approx(1034.35)
+    assert "5 of 5" in northbridge["finding"]
+    assert minimum["finding"].startswith("9 of 9 per-weight LTL invoices")
+    assert minimum["table"].iloc[0]["Carrier"] == "Apex LTL Solutions"
+    assert minimum["table"].iloc[0]["Light_Shipment_Cost"] == pytest.approx(210.00)
+    assert minimum["sample_usd"] == pytest.approx(75.50)
+    assert leakage["sample_usd"] == pytest.approx(317.50)
+    for rec in (northbridge, minimum, leakage):
+        assert rec["owner"] and rec["measure"] and rec["annual_usd"] > 0
+
+
+def test_priority_summary_adds_up_to_total_leakage(full):
+    p = full["priorities"]
+    assert p["top_carrier"] == "Northbridge Carriers"
+    assert p["over_contract_usd"] + p["incidentals_usd"] == pytest.approx(full["audited"]["Leakage_USD"].sum())
+    assert p["late_carriers"][0]["Carrier"] == "Northbridge Carriers"
+
+
+def test_answer_key_found_all_plus_more(full):
+    key = full["answer_key"]
+    assert key["newage_count"] == 4 and key["tool_found"] == 4
+    assert key["extra_invoices"] == ["INV-88002", "INV-88003", "INV-88005", "INV-88010", "INV-88012"]
+    comment = key["table"].set_index("Invoice_ID").loc["INV-88009", "Comment"]
+    assert "$95" in comment and "white-glove" in comment
+
+
+def test_time_saved():
+    assert audit.time_saved(13, 5) == {"manual_minutes": 65, "hours_per_1000": 83.3}

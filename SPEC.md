@@ -105,28 +105,37 @@ Sort by $ over, highest first.
   - Carriers with late rate ≥ 50% on a delivery type (expect: Northbridge, White-Glove, 5 of 5 late, ~6 days)
   - SKUs with elevated damage (expect: Daybed Swing 20%, Sectional 18.9%, Fire Pit 14.9%)
   - Note when the data can't separate causes (e.g., Northbridge carries all white-glove orders, so carrier vs. service type can't be separated)
-- **Recommended actions** (rule-based text, editable in `rules.py`):
+  - **Damaged-on-arrival orders linked to their SKU**: each damaged shipment with its SKU's damage rate. If damaged orders span more than one carrier and every damaged SKU is elevated, say damage follows the product, not one carrier (expect: Fire Pit 14.9% on Meridian, Grill 9.0% on Apex)
+  - **Damage-driven returns**: returned units on SKUs whose primary return reason is Damage ÷ all returned units (expect: 173 of 206 = 84%). Labeled as based on each SKU's primary reason only.
+- **Recommended actions** (rule-based text, editable in `rules.py`), each with an **owner** and a **measure**:
   - Late white-glove carrier → performance plan with a 30-day target, and qualify a second white-glove carrier
   - Elevated-damage SKUs → review packing and palletizing at the warehouse for those SKUs first; add photo-at-pickup to carrier terms
 
+## Owners and measures (Director-level accountability)
+
+Every recommendation names an owner from the team in NewAge's brief and a measure to check at 30 days. Text lives in `rules.py`.
+- Exceptions Team Lead (Claims Coordinators): carrier disputes, catching leakage before payment
+- Senior Transportation Manager (Transportation Coordinators): carrier performance plans, rate and minimum-charge negotiation
+- Returns Team Lead (with the warehouse): packaging review on high-damage SKUs
+
 ## Cost Recommendations
 
-Computed, each with: the finding, the $ in the sample, an annualized estimate (clearly labeled), and the action.
+Computed, each with: the finding, the $ in the sample, an annualized estimate (clearly labeled), the action, the owner and the measure.
 
 1. **Northbridge billing**: sum of $ over on Northbridge invoices, average per invoice. Annualized estimate = average $ over × white-glove SKU units per year (90-day units × 4 for the white-glove SKUs in the shipments file). Action: dispute flagged invoices, get the white-glove charge written into the contract, rebid if not resolved.
-2. **Stop incidental leakage before payment**: duplicates + disallowed accessorials as a % of billed spend. Annualized as that % × annual spend. Use a placeholder for annual spend, editable in the UI: `ANNUAL_FREIGHT_SPEND_ESTIMATE` in `rules.py`.
-3. (Optional) **Minimum-charge exposure**: % of per-weight LTL shipments billed at the minimum charge, so the minimum is the number to negotiate on light items.
+2. **Rate-structure mismatch: negotiate the minimum charge** (the brief's own example of a cost action). Every per-weight LTL invoice is billed at the carrier's minimum (expect 9 of 9, duplicate excluded): a shipment needs ~1,000 lb to beat the minimum, and NewAge's heaviest SKU is 310 lb. So the per-CWT rate doesn't matter; the minimum + fuel does. Compare carriers on the contract cost of a light curbside shipment (min × (1 + fuel %): Apex $210.00, Meridian $225.70, Northbridge $239.85, Summit $254.10). Sample saving = bringing each curbside LTL shipment down to the best carrier's cost; annualized as that % × annual spend × curbside share (85%, from the brief). Action: use the best minimum as the benchmark to renegotiate the others (don't simply move volume to Apex: it has its own billing and damage issues).
+3. **Stop incidental leakage before payment**: duplicates + disallowed accessorials as a % of billed spend. Annualized as that % × annual spend. Use a placeholder for annual spend, editable in the UI: `ANNUAL_FREIGHT_SPEND_ESTIMATE` in `rules.py`.
 
 ## Summary tab
 
-Three boxes, one per NewAge priority:
+Written for the COO. Lead with the one-line story that ties the priorities together (Northbridge: most overbilled, 0% on time, and the only white-glove carrier). Then three boxes, one per NewAge priority:
 - **Outbound freight cost**: $ over contract found, top carrier
 - **Incidentals**: duplicates + invalid accessorials found, $
 - **Carrier non-performance**: late/damage pattern found, carrier named
 
 Plus:
 - **Time saved**: manual audit at an assumed 5 minutes per invoice (editable) vs. instant
-- **Answer key check**: "NewAge's notes flagged N issues. The tool found all N without reading the notes, plus M more." Show the comparison table.
+- **Answer key check**: "NewAge's notes flagged N issues. The tool found all N without reading the notes, plus M more." Show the comparison table. Where a note gives a dollar amount that differs from the tool's, show both and explain: INV-88009's note says ~$95 over, the rate table gives $297.95; the ~$203 gap matches a white-glove charge that isn't in the rate table. Present it as a question for NewAge.
 - **What changes at full scale**: carrier invoice/tracking feeds via EDI or API, runs daily, a person approves every dispute before it's sent, rules maintained by the team
 
 ## AI features (`ai.py`)
@@ -143,10 +152,10 @@ If no API key is set, the app still works; the AI buttons show "Add an API key t
 
 ## UI (`app.py`)
 
-Tabs in this order: **Summary · Invoice Audit · Carrier Scorecard · Damage & Returns · Recommendations · Ask Claude · Assumptions**
+Tabs in this order: **Summary · Invoice Audit · Carrier Scorecard · Damage & Returns · Recommendations · Ask Claude · Approach & Assumptions**
 
 - Flagged rows highlighted; filter "show flagged only"
-- "Assumptions" tab lists every rule and assumption from `rules.py` in plain English
+- "Approach & Assumptions" tab starts with **what I prioritized, what I left out, and why** (the brief says this judgment is evaluated), then lists every rule and assumption from `rules.py` in plain English
 - Optional: file uploader to swap in new CSVs with the same columns
 
 ## Build order (do one step at a time, check before moving on)
@@ -162,7 +171,7 @@ Tabs in this order: **Summary · Invoice Audit · Carrier Scorecard · Damage & 
    - Commit.
 3. **Scorecard + damage functions**: check Northbridge = 5 of 5 white-glove late, average ~6.2 days. Commit.
 4. **Streamlit UI**: run locally, click through every tab. Commit.
-5. **Recommendations + summary + answer key check.** Commit.
+5. **Recommendations + summary + answer key check**, plus owners/measures, damage-on-arrival links, damage-driven return share, and the Approach section. Commit.
 6. **AI features**: test each button. Commit.
 7. **README**: how it works, assumptions, limits, full-scale plan. Commit.
 8. **Deploy**: push to GitHub, deploy on Streamlit Community Cloud, add the API key in the app's secrets, test the public link. Commit.

@@ -111,10 +111,106 @@ def headline(results):
 
 # --- Summary -----------------------------------------------------------------
 
-# Summary tab (filled in at step 5).
+# One bordered box for a NewAge priority: title, a big number, and supporting points.
+def priority_box(title, value, caption, points):
+    with st.container(border=True, height="stretch"):
+        st.markdown(f"#### {title}")
+        st.metric(caption, value)
+        for point in points:
+            st.markdown(f"- {point}")
+
+
+# The one-line story that ties the three priorities together.
+def headline_story(results):
+    p = results["priorities"]
+    top = p["top_carrier"]
+    on_time = results["scorecard"].set_index("Carrier").loc[top, "On_Time_Pct"]
+    story = (f"**{top}** is the most overbilled carrier ({MONEY.format(p['top_carrier_usd'])} over contract) "
+             f"and delivered {on_time:.0f}% of its orders on time.")
+    if any(note.startswith(top) for note in results["confound_notes"]):
+        story += " It also carries every white-glove order, so fixing one carrier moves all three priorities."
+    return story
+
+
+# Summary tab: the three priorities, time saved, the answer key check, and what changes at full scale.
 def summary_tab(results):
-    st.info("The summary by NewAge priority, time saved and the answer key check arrive in the next build step.",
-            icon=":material/construction:")
+    p = results["priorities"]
+    with st.container(border=True):
+        st.markdown(f"#### :material/priority_high: {headline_story(results)}")
+
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        priority_box(":material/payments: Outbound freight cost", MONEY.format(p["over_contract_usd"]),
+                     f"over contract on {p['over_contract_invoices']} invoices", [
+                         f"{p['top_carrier']}: {MONEY.format(p['top_carrier_usd'])} of it",
+                         "Light shipments always pay the carrier's minimum charge, so the minimum is the "
+                         "number to negotiate (see Recommendations)",
+                     ])
+    with c2:
+        priority_box(":material/receipt_long: Incidentals", MONEY.format(p["incidentals_usd"]),
+                     "duplicates + accessorials that shouldn't apply", [
+                         f"{p['duplicates']} duplicate invoice, {p['bad_accessorials']} accessorials billed "
+                         "against the contract rules",
+                         "Rules catch these before payment instead of after",
+                     ])
+    with c3:
+        returns = results["damage_returns"]
+        points = [f"{returns['pct']:g}% of returned units are on SKUs whose main return reason is damage"]
+        if results["damage_links"] and "follows the product" in results["damage_links"][-1]:
+            points.insert(0, f"{p['damaged_orders']} orders damaged on arrival, on different carriers but both "
+                             "high-damage SKUs: fix packaging first")
+        if p["late_carriers"]:
+            late = p["late_carriers"][0]
+            points.insert(0, f"{late['Carrier']}, {late['Delivery_Type']}: average {late['Avg_Days_Late']:g} days late")
+            value, caption = f"{late['Late']:g} of {late['Delivered']:g} late", f"{late['Delivery_Type']} orders"
+        else:
+            value, caption = "None", "late-delivery patterns"
+        priority_box(":material/local_shipping: Carrier non-performance", value, caption, points)
+
+    left, right = st.columns([1, 2], gap="large")
+    with left:
+        time_saved_box(len(results["audited"]))
+    with right:
+        answer_key_box(results["answer_key"])
+
+    with st.container(border=True):
+        st.markdown("#### :material/trending_up: What changes at full scale")
+        for point in [
+            "Carrier invoices and tracking come in automatically (EDI or API) instead of CSV files.",
+            "The audit runs every day, before invoices are paid, across all ~25 carriers.",
+            "A coordinator approves every dispute before it's sent; nothing goes to a carrier automatically.",
+            "The team maintains the contract rules in one place as contracts change.",
+        ]:
+            st.markdown(f"- {point}")
+
+
+# How long a person would take to audit these invoices by hand, with an editable assumption.
+def time_saved_box(invoice_count):
+    with st.container(border=True, height="stretch"):
+        st.markdown("#### :material/timer: Time saved")
+        minutes = st.number_input("Minutes to audit one invoice by hand (assumption)", min_value=1,
+                                  max_value=60, value=rules.MANUAL_MINUTES_PER_INVOICE)
+        saved = audit.time_saved(invoice_count, minutes)
+        st.metric(f"{invoice_count} invoices by hand", f"{saved['manual_minutes']} min")
+        st.markdown(f"The tool takes seconds. At full scale that's **{saved['hours_per_1000']:g} hours saved "
+                    "per 1,000 invoices**.")
+
+
+# NewAge's own notes vs. what the tool found without reading them.
+def answer_key_box(key):
+    with st.container(border=True, height="stretch"):
+        st.markdown("#### :material/fact_check: Answer key check")
+        st.markdown(f"NewAge's notes flagged **{key['newage_count']} issues**. The tool found "
+                    f"**{key['tool_found']} of {key['newage_count']}** without reading the notes, plus "
+                    f"**{len(key['extra_invoices'])} more**: {', '.join(key['extra_invoices'])}.")
+        table = key["table"].assign(Found=key["table"]["Flagged"].map({True: "✓", False: "✗"}))
+        table = table[["Invoice_ID", "Notes", "Found", "Leakage_USD"]].rename(
+            columns={"Invoice_ID": "Invoice", "Notes": "NewAge's note", "Found": "Tool found it",
+                     "Leakage_USD": "Tool's leakage"})
+        st.dataframe(table.style.format({"Tool's leakage": MONEY}), hide_index=True, width="stretch")
+        for _, row in key["table"].iterrows():
+            if row["Comment"] != "Match.":
+                st.info(f"**{row['Invoice_ID']}:** {row['Comment']}", icon=":material/help:")
 
 
 # --- Invoice Audit -----------------------------------------------------------
@@ -293,6 +389,12 @@ def damage_tab(results):
         st.warning("  \n".join(severe), icon=":material/broken_image:")
     for note in results["confound_notes"]:
         st.info(note, icon=":material/help:")
+    if results["damage_links"]:
+        st.info("  \n".join(results["damage_links"]), icon=":material/link:")
+    returns = results["damage_returns"]
+    st.info(f"{returns['pct']:g}% of returned units ({returns['damage_units']} of {returns['all_units']}) are on "
+            "SKUs whose main return reason is damage. Based on each SKU's main return reason only.",
+            icon=":material/assignment_return:")
 
     left, right = st.columns(2, gap="large")
     with left:
@@ -301,9 +403,10 @@ def damage_tab(results):
         show_chart(charts.days_late_by_order(results["shipments"]))
 
     st.subheader("Recommended actions")
-    for number, action in enumerate(results["actions"], start=1):
+    for number, item in enumerate(results["actions"], start=1):
         with st.container(border=True):
-            st.markdown(f"**{number}.** {action}")
+            st.markdown(f"**{number}.** {item['action']}")
+            st.caption(f"**Owner:** {item['owner']} · **Measure:** {item['measure']}")
 
     with st.expander("SKU table"):
         skus = results["skus"]
@@ -316,12 +419,45 @@ def damage_tab(results):
             st.markdown(f"- {line}")
 
 
-# --- Placeholders for later steps --------------------------------------------
+# --- Recommendations ---------------------------------------------------------
 
-# Recommendations tab (filled in at step 5).
-def recommendations_tab(results):
-    st.info("Cost recommendations with dollar figures arrive in the next build step.",
-            icon=":material/construction:")
+# One cost recommendation: finding, dollars, action, owner and measure.
+def recommendation_card(number, rec):
+    with st.container(border=True):
+        st.markdown(f"### {number}. {rec['title']}")
+        left, right = st.columns([3, 2], gap="large")
+        with left:
+            st.markdown(rec["finding"])
+            st.markdown(f"**Action:** {rec['action']}")
+            st.markdown(f"**Owner:** {rec['owner']}")
+            st.markdown(f"**Measure:** {rec['measure']}")
+        with right:
+            m1, m2 = st.columns(2)
+            m1.metric("In the sample", MONEY.format(rec["sample_usd"]))
+            m2.metric("Yearly estimate", f"${rec['annual_usd']:,.0f}")
+            st.caption(f"**How the estimate is made:** {rec['annual_basis']}")
+            if "table" in rec:
+                show_chart(charts.light_shipment_cost(rec["table"]))
+
+
+# Recommendations tab: cost actions with dollar figures, then one action plan with owners.
+def recommendations_tab(data, results):
+    spend = st.number_input("Annual outbound freight spend ($), used only for the yearly estimates",
+                            min_value=0, value=rules.ANNUAL_FREIGHT_SPEND_ESTIMATE, step=500_000)
+    st.caption("This is a placeholder: replace it with NewAge's real spend. Yearly figures are rough estimates "
+               "scaled up from a 13-invoice sample, not forecasts.")
+    recs = audit.cost_recommendations(data, results, spend)
+    for number, rec in enumerate(recs, start=1):
+        recommendation_card(number, rec)
+
+    st.subheader("Action plan")
+    st.caption("Every action from the audit, with who owns it and how we'll know it worked.")
+    plan = [{"Action": r["action"], "Owner": r["owner"], "Measure": r["measure"]} for r in recs]
+    plan += [{"Action": a["action"], "Owner": a["owner"], "Measure": a["measure"]} for a in results["actions"]]
+    st.table(pd.DataFrame(plan, index=range(1, len(plan) + 1)))
+
+
+# --- Ask Claude (step 6) -----------------------------------------------------
 
 
 # Ask Claude tab (filled in at step 6).
@@ -332,8 +468,38 @@ def ask_claude_tab(results):
 
 # --- Assumptions -------------------------------------------------------------
 
-# Assumptions tab: every rule and assumption from rules.py in plain English.
+# What I prioritized, what I left out, and why: the judgment calls behind the tool.
+def approach_section():
+    with st.container(border=True):
+        st.markdown("#### :material/route: Approach: what I prioritized, what I left out, and why")
+        left, right = st.columns(2, gap="large")
+        with left:
+            st.markdown("**Prioritized**")
+            for point in [
+                "**Invoice and rate audit first.** It's where money is provably recoverable today, and every "
+                "expected charge can be checked by hand.",
+                "**Code does the math, Claude writes the words.** Numbers have to be exact and auditable, so the "
+                "rules are plain code. AI is used where it adds value: summaries, dispute emails, answering questions.",
+                "**An owner and a measure on every action**, so the team can run it, not just read it.",
+                "**Checked against NewAge's answer key** without reading it during the audit.",
+            ]:
+                st.markdown(f"- {point}")
+        with right:
+            st.markdown("**Left out**")
+            for point in [
+                "**Lane analysis:** the data has no origin or destination.",
+                "**Predictive models:** 12 orders is too few to predict anything.",
+                "**Live system integrations:** the brief says they're not needed.",
+                "**Extra synthetic data:** the sample is enough to prove the logic; invented data would add noise, "
+                "not evidence.",
+                "**Box dimensions and pallet counts:** not in the data, so the assumptions below are stated instead.",
+            ]:
+                st.markdown(f"- {point}")
+
+
+# Approach & Assumptions tab: the judgment calls, then every rule and assumption from rules.py in plain English.
 def assumptions_tab():
+    approach_section()
     sections = {
         ":material/calculate: How the expected charge is calculated": [
             "Per-CWT carriers: weight ÷ 100 × rate per CWT, but never less than the carrier's minimum charge.",
@@ -363,13 +529,19 @@ def assumptions_tab():
             "**Leakage** is counted once per invoice: the whole invoice for a duplicate, the fee for a disallowed "
             "accessorial, otherwise the amount overbilled.",
         ],
-        ":material/local_shipping: Carriers and damage": [
+        ":material/local_shipping: Carriers, damage and estimates": [
             f"A carrier has a **repeat issue** at {rules.REPEAT_ISSUE_MIN_FLAGS} or more flagged invoices.",
             f"A carrier is a **late-delivery pattern** when {rules.LATE_PATTERN_RATE_PCT}% or more of its "
             "delivered orders on a delivery type were late.",
             f"Industry LTL damage benchmark: {rules.LTL_DAMAGE_BENCHMARK_PCT}% (2025 shipper study). "
             f"Elevated = above {rules.ELEVATED_DAMAGE_MULTIPLE}x; severe (fix first) = above "
             f"{rules.SEVERE_DAMAGE_MULTIPLE}x, our choice to rank the elevated SKUs.",
+            "**Damage-driven returns** use each SKU's main return reason; the data has no reason per return.",
+            f"**Yearly estimates** scale the sample up using a placeholder annual spend "
+            f"(${rules.ANNUAL_FREIGHT_SPEND_ESTIMATE:,.0f}, editable on Recommendations), the brief's "
+            f"{rules.CURBSIDE_SHARE:.0%} curbside share, and 90-day SKU volume × {rules.PERIODS_PER_YEAR}.",
+            f"**Time saved** assumes {rules.MANUAL_MINUTES_PER_INVOICE} minutes to audit one invoice by hand "
+            "(editable on Summary).",
         ],
     }
     left, right = st.columns(2, gap="large")
@@ -393,7 +565,7 @@ def main():
     headline(results)
 
     tabs = st.tabs(["Summary", "Invoice Audit", "Carrier Scorecard", "Damage & Returns",
-                    "Recommendations", "Ask Claude", "Assumptions"])
+                    "Recommendations", "Ask Claude", "Approach & Assumptions"])
     with tabs[0]:
         summary_tab(results)
     with tabs[1]:
@@ -403,7 +575,7 @@ def main():
     with tabs[3]:
         damage_tab(results)
     with tabs[4]:
-        recommendations_tab(results)
+        recommendations_tab(data, results)
     with tabs[5]:
         ask_claude_tab(results)
     with tabs[6]:

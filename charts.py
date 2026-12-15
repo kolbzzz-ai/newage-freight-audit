@@ -217,3 +217,18 @@ def days_late_by_order(shipments):
     fig.update_xaxes(title=dict(text="Days after the promised date", font=dict(size=12)),
                      range=[-0.5, df["Days"].max() + 3.5], dtick=1)
     return finish(fig, "How late was each order?", 120 + 30 * len(df))
+
+
+# Bars of what one light curbside shipment costs at each LTL carrier; the cheapest in blue.
+def light_shipment_cost(table):
+    df = table.sort_values("Light_Shipment_Cost", ascending=False)
+    best = df["Light_Shipment_Cost"].min()
+    colors = [BLUE if cost == best else NEUTRAL for cost in df["Light_Shipment_Cost"]]
+    fig = go.Figure(go.Bar(
+        y=df["Carrier"], x=df["Light_Shipment_Cost"], orientation="h", marker_color=colors,
+        text=df["Light_Shipment_Cost"].map("${:,.2f}".format), textposition="outside",
+        hovertemplate="<b>%{y}</b><br>$%{x:,.2f} for a light curbside shipment<extra></extra>",
+    ))
+    fig.update_xaxes(tickprefix="$", title=None, range=[0, df["Light_Shipment_Cost"].max() * 1.25])
+    fig.update_layout(showlegend=False)
+    return finish(fig, "Cost of a light curbside shipment (minimum + fuel)", 240)
