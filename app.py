@@ -63,7 +63,9 @@ def highlight_rows(table, problem, info=None):
 # Draw a Plotly chart full width, optionally calling `on_click` when a bar or point is clicked.
 def show_chart(fig, key=None, on_click=None):
     if on_click:
-        st.plotly_chart(fig, key=key, on_select=on_click, selection_mode="points", config=CHART_CONFIG)
+        # The "clickable-" key lets the page style below show a hand cursor on this chart.
+        with st.container(key=f"clickable-{key}"):
+            st.plotly_chart(fig, key=key, on_select=on_click, selection_mode="points", config=CHART_CONFIG)
     else:
         st.plotly_chart(fig, key=key, config=CHART_CONFIG)
 
@@ -389,6 +391,11 @@ def assumptions_tab():
 # Lay out the page: title, headline numbers, and the seven tabs in order.
 def main():
     st.set_page_config(page_title="NewAge Freight Audit", page_icon="🚚", layout="wide")
+    # Charts show a normal arrow; charts you can click show a hand.
+    st.html("<style>"
+            ".js-plotly-plot .nsewdrag { cursor: default !important; }"
+            "[class*='st-key-clickable-'] .js-plotly-plot .nsewdrag { cursor: pointer !important; }"
+            "</style>")
     brand_bar()
     st.caption("Code does all the math; Claude only writes the words.")
     data, results = load_results()

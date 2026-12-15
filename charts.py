@@ -39,9 +39,10 @@ def finish(fig, title, height, legend_below=False):
         legend=legend,
         hoverlabel=dict(font_size=13),
         clickmode="event+select",
+        dragmode=False,  # no zoom or pan: a normal cursor, and charts can't be dragged out of view
     )
-    fig.update_xaxes(zeroline=False)
-    fig.update_yaxes(showgrid=False)
+    fig.update_xaxes(zeroline=False, fixedrange=True)
+    fig.update_yaxes(showgrid=False, fixedrange=True)
     return fig
 
 
