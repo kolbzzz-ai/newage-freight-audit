@@ -47,5 +47,31 @@ UNDERBILL_TOLERANCE_PCT = 5
 # Industry LTL damage rate (2025 shipper study).
 LTL_DAMAGE_BENCHMARK_PCT = 1.24
 
-# A SKU's damage is "elevated" when it is above this multiple of the benchmark.
+# A SKU's damage is "elevated" when it is above this multiple of the benchmark
+# (3 x 1.24% = 3.72%).
 ELEVATED_DAMAGE_MULTIPLE = 3
+
+# A SKU's damage is "severe" (fix these first) above this multiple of the
+# benchmark (10 x 1.24% = 12.4%). Our choice, to rank the elevated SKUs.
+SEVERE_DAMAGE_MULTIPLE = 10
+
+# --- Delivery performance ----------------------------------------------------
+
+# A carrier is called out as a late-delivery pattern when at least this % of
+# its delivered orders on a delivery type arrived late.
+LATE_PATTERN_RATE_PCT = 50
+
+# A carrier with this many flagged invoices or more has a "repeat issue".
+REPEAT_ISSUE_MIN_FLAGS = 2
+
+# --- Recommended actions (plain text shown in the app; edit freely) ----------
+
+LATE_CARRIER_ACTION = (
+    "Put {carrier} on a performance plan for {delivery_type} with a 30-day "
+    "on-time target, and qualify a second {delivery_type} carrier."
+)
+
+DAMAGE_SKU_ACTION = (
+    "Review packing and palletizing at the warehouse for {skus} first, and "
+    "add photo-at-pickup to carrier terms."
+)

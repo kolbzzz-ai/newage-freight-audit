@@ -21,6 +21,10 @@ FLAG_COLUMNS = [
     "PEER_MISMATCH",
 ]
 
+# Flags that mean NewAge may be paying too much. UNDERBILLED is information only
+# (back-billing risk), so it doesn't make an invoice "flagged".
+PROBLEM_FLAGS = [flag for flag in FLAG_COLUMNS if flag != "UNDERBILLED"]
+
 # Which rate table column holds the contract fee for each accessorial type.
 FEE_COLUMN = {
     "Oversize": "Oversize_Fee",
@@ -130,7 +134,7 @@ def audit_invoices(invoices, rates, shipments):
     flag_peer_mismatch(df)
     add_not_in_contract_note(df, rates, shipments)
 
-    df["Flagged"] = df[FLAG_COLUMNS].any(axis=1)
+    df["Flagged"] = df[PROBLEM_FLAGS].any(axis=1)
     df["Leakage_USD"] = df.apply(leakage, axis=1)
     df["Reason"] = df["Reason"].apply("; ".join)
     return df.drop(columns=["Accessorial_Allowed", "Accessorial_Rule"])
@@ -223,3 +227,133 @@ def leakage(row):
     if row["OVERBILLED"]:
         return row["Variance_USD"]
     return 0.0
+
+
+# --- Delivery performance ----------------------------------------------------
+
+# Add plain yes/no columns to each shipment: delivered, late, days late, damaged, in transit.
+def shipment_outcomes(shipments):
+    df = shipments.copy()
+    promised = pd.to_datetime(df["Promised_Delivery"])
+    actual = pd.to_datetime(df["Actual_Delivery"])
+    df["Delivered"] = actual.notna()
+    df["Late"] = df["Delivered"] & (actual > promised)
+    df["Days_Late"] = (actual - promised).dt.days.where(df["Late"])
+    df["Damaged"] = df["Exception_Type"] == "Damage on Arrival"
+    df["In_Transit"] = ~df["Delivered"]
+    return df
+
+
+# On-time, late and damage counts for shipments, grouped by carrier (and optionally delivery type).
+def delivery_performance(shipments, by=("Carrier",)):
+    df = shipment_outcomes(shipments)
+    perf = df.groupby(list(by)).agg(
+        Orders=("Order_ID", "count"),
+        Delivered=("Delivered", "sum"),
+        Late=("Late", "sum"),
+        Avg_Days_Late=("Days_Late", "mean"),
+        Damaged=("Damaged", "sum"),
+        In_Transit=("In_Transit", "sum"),
+    ).reset_index()
+    on_time = perf["Delivered"] - perf["Late"]
+    perf["On_Time_Pct"] = (on_time / perf["Delivered"] * 100).round(1)
+    perf["Late_Rate_Pct"] = (perf["Late"] / perf["Delivered"] * 100).round(1)
+    perf["Avg_Days_Late"] = perf["Avg_Days_Late"].round(1)
+    return perf
+
+
+# --- Carrier scorecard -------------------------------------------------------
+
+# Billing totals and flagged-invoice counts per carrier, from the audit table.
+def billing_by_carrier(audited):
+    df = audited.copy()
+    # A duplicate shouldn't be paid at all, so its expected charge is $0.
+    df["Expected_If_Valid"] = df["Expected_Total"].where(~df["DUPLICATE"], 0.0)
+    df["Under_USD"] = (-df["Variance_USD"]).where(df["UNDERBILLED"], 0.0)
+    billing = df.groupby("Carrier").agg(
+        Invoices=("Invoice_ID", "count"),
+        Total_Billed=("Billed_Amount", "sum"),
+        Total_Expected=("Expected_If_Valid", "sum"),
+        Over_USD=("Leakage_USD", "sum"),
+        Under_USD=("Under_USD", "sum"),
+        Flagged_Invoices=("Flagged", "sum"),
+    ).reset_index()
+    billing["Repeat_Issue"] = billing["Flagged_Invoices"] >= rules.REPEAT_ISSUE_MIN_FLAGS
+    money = ["Total_Billed", "Total_Expected", "Over_USD", "Under_USD"]
+    billing[money] = billing[money].round(2)
+    return billing
+
+
+# One row per carrier: billing problems and delivery performance side by side, worst $ over first.
+def carrier_scorecard(audited, shipments):
+    scorecard = billing_by_carrier(audited).merge(
+        delivery_performance(shipments), on="Carrier", how="outer"
+    )
+    return scorecard.sort_values("Over_USD", ascending=False).reset_index(drop=True)
+
+
+# --- Damage & returns --------------------------------------------------------
+
+# Per SKU: return rate, damage rate and whether damage is elevated or severe vs. the industry benchmark.
+def sku_damage_returns(skus):
+    df = skus.copy()
+    df["Return_Rate_Pct"] = (df["Total_Returned_90d"] / df["Total_Shipped_90d"] * 100).round(1)
+    elevated_above = rules.LTL_DAMAGE_BENCHMARK_PCT * rules.ELEVATED_DAMAGE_MULTIPLE
+    severe_above = rules.LTL_DAMAGE_BENCHMARK_PCT * rules.SEVERE_DAMAGE_MULTIPLE
+    df["Elevated_Damage"] = df["Damage_Rate_Pct"] > elevated_above
+    df["Severe_Damage"] = df["Damage_Rate_Pct"] > severe_above
+    return df.sort_values("Damage_Rate_Pct", ascending=False).reset_index(drop=True)
+
+
+# Plain-text lines naming each carrier and delivery type with a high late rate.
+def late_patterns(perf_by_type):
+    lines = []
+    late = perf_by_type[perf_by_type["Late_Rate_Pct"] >= rules.LATE_PATTERN_RATE_PCT]
+    for _, row in late.iterrows():
+        lines.append(
+            f"{row['Carrier']}, {row['Delivery_Type']}: {row['Late']:g} of {row['Delivered']:g} "
+            f"delivered orders late ({row['Late_Rate_Pct']:g}%), average {row['Avg_Days_Late']:g} days late."
+        )
+    return lines
+
+
+# Plain-text lines naming the SKUs with elevated damage, severe ones first.
+def damage_patterns(sku_table):
+    lines = []
+    benchmark = rules.LTL_DAMAGE_BENCHMARK_PCT
+    for _, row in sku_table[sku_table["Elevated_Damage"]].iterrows():
+        level = "Severe" if row["Severe_Damage"] else "Elevated"
+        multiple = row["Damage_Rate_Pct"] / benchmark
+        lines.append(
+            f"{level}: {row['Product_Name']} ({row['SKU']}) damage rate {row['Damage_Rate_Pct']:g}%, "
+            f"{multiple:.1f}x the {benchmark:g}% industry benchmark."
+        )
+    return lines
+
+
+# Plain-text warnings where one carrier handles every order of a delivery type,
+# so carrier performance and service type can't be told apart.
+def confound_notes(shipments):
+    lines = []
+    for delivery_type, group in shipments.groupby("Delivery_Type"):
+        carriers = group["Carrier"].unique()
+        if len(carriers) == 1:
+            lines.append(
+                f"{carriers[0]} carries every {delivery_type} order in this data, so we can't tell "
+                f"whether problems come from the carrier or from {delivery_type} service itself."
+            )
+    return lines
+
+
+# Rule-based recommended actions for the late carriers and severe-damage SKUs found.
+def recommended_actions(perf_by_type, sku_table):
+    actions = []
+    late = perf_by_type[perf_by_type["Late_Rate_Pct"] >= rules.LATE_PATTERN_RATE_PCT]
+    for _, row in late.iterrows():
+        actions.append(rules.LATE_CARRIER_ACTION.format(
+            carrier=row["Carrier"], delivery_type=row["Delivery_Type"]
+        ))
+    severe = sku_table[sku_table["Severe_Damage"]]
+    if not severe.empty:
+        actions.append(rules.DAMAGE_SKU_ACTION.format(skus=", ".join(severe["Product_Name"])))
+    return actions

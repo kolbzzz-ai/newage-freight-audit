@@ -72,3 +72,42 @@ def test_audit_never_reads_notes(data):
     original = audit.audit_invoices(data["invoices"], data["rates"], data["shipments"])
     changed = audit.audit_invoices(scrambled, data["rates"], data["shipments"])
     pd.testing.assert_frame_equal(original, changed)
+
+
+# --- Step 3: scorecard and damage --------------------------------------------
+
+@pytest.fixture(scope="module")
+def perf_by_type(data):
+    return audit.delivery_performance(data["shipments"], by=("Carrier", "Delivery_Type"))
+
+
+def test_northbridge_white_glove_all_late(perf_by_type):
+    row = perf_by_type.set_index(["Carrier", "Delivery_Type"]).loc[("Northbridge Carriers", "White-Glove")]
+    assert row["Delivered"] == 5
+    assert row["Late"] == 5
+    assert row["Avg_Days_Late"] == pytest.approx(6.2)
+
+
+def test_scorecard_sorted_by_dollars_over_and_repeat_issues(result, data):
+    scorecard = audit.carrier_scorecard(result.reset_index(), data["shipments"])
+    assert scorecard.iloc[0]["Carrier"] == "Northbridge Carriers"
+    assert scorecard.iloc[0]["Over_USD"] == pytest.approx(1034.35)
+    repeat = set(scorecard.loc[scorecard["Repeat_Issue"], "Carrier"])
+    assert repeat == {"Northbridge Carriers", "Apex LTL Solutions"}
+
+
+def test_severe_damage_skus(data):
+    skus = audit.sku_damage_returns(data["skus"])
+    severe = set(skus.loc[skus["Severe_Damage"], "Product_Name"])
+    assert severe == {"Outdoor Daybed Swing", "6-Piece Patio Sectional Set", "Outdoor Fire Pit - 42in Steel"}
+    assert skus["Elevated_Damage"].sum() == 6
+
+
+def test_patterns_and_actions(data, perf_by_type):
+    skus = audit.sku_damage_returns(data["skus"])
+    late = audit.late_patterns(perf_by_type)
+    assert len(late) == 1 and "Northbridge Carriers, White-Glove: 5 of 5" in late[0]
+    assert any("Northbridge Carriers carries every White-Glove order" in n for n in audit.confound_notes(data["shipments"]))
+    actions = audit.recommended_actions(perf_by_type, skus)
+    assert any("performance plan" in a and "Northbridge" in a for a in actions)
+    assert any("Outdoor Daybed Swing" in a for a in actions)
