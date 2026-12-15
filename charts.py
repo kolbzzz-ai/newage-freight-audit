@@ -157,40 +157,53 @@ def sku_damage(skus):
     return finish(fig, "SKU damage rate vs. industry benchmark", 380)
 
 
-# Promised vs. actual delivery date for each order, with a line showing how late it was.
-def delivery_timeline(shipments):
-    df = shipments.sort_values(["Carrier", "Ship_Date"]).copy()
-    df["Label"] = df["Order_ID"] + " · " + df["Carrier"].str.split().str[0] + " · " + df["Delivery_Type"]
-    df["Promised"] = pd.to_datetime(df["Promised_Delivery"])
-    df["Actual"] = pd.to_datetime(df["Actual_Delivery"])
+# How many days after the promised date each order arrived, grouped by carrier.
+def days_late_by_order(shipments):
+    df = shipments.copy()
+    df["Days"] = df["Days_Late"].fillna(0)
+    # Carriers with the most late orders first, then each carrier's orders by ship date.
+    late_count = df.groupby("Carrier")["Late"].transform("sum")
+    df = df.assign(Late_Count=late_count).sort_values(["Late_Count", "Carrier", "Ship_Date"],
+                                                      ascending=[False, True, True])
+    df["Label"] = df["Carrier"].str.split().str[0] + " · " + df["Delivery_Type"] + " · " + df["Order_ID"]
+    df["Status"] = [
+        f"{days:.0f} days late" if late
+        else "In transit" if in_transit
+        else "On time · damaged on arrival" if damaged
+        else "On time"
+        for days, late, in_transit, damaged in zip(df["Days"], df["Late"], df["In_Transit"], df["Damaged"])
+    ]
+
     fig = go.Figure()
-    for _, row in df[df["Late"]].iterrows():
-        fig.add_scatter(x=[row["Promised"], row["Actual"]], y=[row["Label"]] * 2, mode="lines",
-                        line=dict(color=CRITICAL, width=2), showlegend=False, hoverinfo="skip")
-    fig.add_scatter(
-        name="Promised", x=df["Promised"], y=df["Label"], mode="markers",
-        marker=dict(size=11, color="rgba(0,0,0,0)", line=dict(color=NEUTRAL, width=2)),
-        hovertemplate="<b>%{y}</b><br>Promised %{x|%b %d}<extra></extra>",
+    late = df[df["Late"]]
+    fig.add_bar(
+        name="Late", y=late["Label"], x=late["Days"], orientation="h", marker_color=CRITICAL,
+        text=late["Status"], textposition="outside", textfont=dict(color=CRITICAL),
+        customdata=late[["Promised_Delivery", "Actual_Delivery", "SKU"]],
+        hovertemplate="<b>%{y}</b><br>Promised %{customdata[0]}, delivered %{customdata[1]}"
+                      "<br>%{x:.0f} days late · SKU %{customdata[2]}<extra></extra>",
     )
     groups = [
-        ("Delivered on time", df["Delivered"] & ~df["Late"] & ~df["Damaged"], GOOD, "circle"),
-        ("Delivered late", df["Late"], CRITICAL, "circle"),
+        ("On time", ~df["Late"] & ~df["Damaged"] & ~df["In_Transit"], GOOD, "circle"),
         ("Damaged on arrival", df["Damaged"], SERIOUS, "x"),
+        ("In transit", df["In_Transit"], NEUTRAL, "circle-open"),
     ]
     for name, mask, color, symbol in groups:
         rows = df[mask]
+        if rows.empty:
+            continue
         fig.add_scatter(
-            name=name, x=rows["Actual"], y=rows["Label"], mode="markers",
-            marker=dict(size=12, color=color, symbol=symbol),
-            customdata=rows[["Days_Late", "SKU"]].fillna(0),
-            hovertemplate="<b>%{y}</b><br>Delivered %{x|%b %d}<br>%{customdata[0]:.0f} days late"
-                          " · SKU %{customdata[1]}<extra></extra>",
+            name=name, y=rows["Label"], x=[0] * len(rows), mode="markers+text",
+            marker=dict(size=12, color=color, symbol=symbol, line=dict(width=2, color=color)),
+            text=rows["Status"], textposition="middle right", textfont=dict(color=LABEL_GRAY),
+            customdata=rows[["Promised_Delivery", "SKU"]],
+            hovertemplate="<b>%{y}</b><br>Promised %{customdata[0]} · " + name.lower()
+                          + "<br>SKU %{customdata[1]}<extra></extra>",
         )
-    transit = df[df["In_Transit"]]
-    if not transit.empty:
-        fig.add_scatter(name="In transit", x=transit["Promised"], y=transit["Label"], mode="text",
-                        text=["   in transit →"] * len(transit), textposition="middle right",
-                        hoverinfo="skip", showlegend=False)
-    fig.update_yaxes(autorange="reversed")
-    fig.update_xaxes(title=None, tickformat="%b %d")
-    return finish(fig, "Promised vs. actual delivery, by order", 140 + 32 * len(df), legend_below=True)
+    fig.add_vline(x=0, line=dict(color=NEUTRAL, width=1))
+    # Every row is labeled in words, so no legend is needed.
+    fig.update_layout(showlegend=False,
+                      yaxis=dict(categoryorder="array", categoryarray=df["Label"], autorange="reversed"))
+    fig.update_xaxes(title=dict(text="Days after the promised date", font=dict(size=12)),
+                     range=[-0.5, df["Days"].max() + 3.5], dtick=1)
+    return finish(fig, "How late was each order?", 120 + 30 * len(df))

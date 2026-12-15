@@ -298,11 +298,7 @@ def damage_tab(results):
     with left:
         show_chart(charts.sku_damage(results["skus"]))
     with right:
-        shipments = results["shipments"]
-        options = sorted(shipments["Carrier"].unique())
-        picked = st.pills("Carriers on the timeline", options, default=options, selection_mode="multi",
-                          format_func=lambda carrier: carrier.split()[0])
-        show_chart(charts.delivery_timeline(shipments[shipments["Carrier"].isin(picked)]))
+        show_chart(charts.days_late_by_order(results["shipments"]))
 
     st.subheader("Recommended actions")
     for number, action in enumerate(results["actions"], start=1):
