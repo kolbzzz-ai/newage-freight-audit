@@ -136,7 +136,8 @@ def audit_invoices(invoices, rates, shipments):
 
     df["Flagged"] = df[PROBLEM_FLAGS].any(axis=1)
     df["Leakage_USD"] = df.apply(leakage, axis=1)
-    df["Reason"] = df["Reason"].apply("; ".join)
+    df["Leakage_Type"] = df.apply(leakage_type, axis=1)
+    df["Reason"] = df["Reason"].apply(" | ".join)
     return df.drop(columns=["Accessorial_Allowed", "Accessorial_Rule"])
 
 
@@ -227,6 +228,17 @@ def leakage(row):
     if row["OVERBILLED"]:
         return row["Variance_USD"]
     return 0.0
+
+
+# Name the kind of leakage on one invoice, in the same order leakage() counts it.
+def leakage_type(row):
+    if row["DUPLICATE"]:
+        return "Duplicate invoice"
+    if row["ACCESSORIAL_NOT_ALLOWED"]:
+        return "Accessorial not allowed"
+    if row["OVERBILLED"]:
+        return "Over contract rate"
+    return ""
 
 
 # --- Delivery performance ----------------------------------------------------
@@ -375,4 +387,5 @@ def run_audit(data):
         "damage_patterns": damage_patterns(skus),
         "confound_notes": confound_notes(data["shipments"]),
         "actions": recommended_actions(perf_by_type, skus),
+        "shipments": shipment_outcomes(data["shipments"]),
     }

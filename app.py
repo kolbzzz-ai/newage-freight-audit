@@ -1,6 +1,7 @@
 """NewAge Freight Audit Assistant: the web page.
 
-UI only (tabs, tables, buttons). Every number comes from audit.py.
+UI only (tabs, charts, tables, buttons). Every number comes from audit.py;
+charts are drawn by charts.py.
 Run with:  uv run streamlit run app.py
 """
 
@@ -8,11 +9,30 @@ import pandas as pd
 import streamlit as st
 
 import audit
+import charts
 import rules
 
-PROBLEM_COLOR = "background-color: rgba(255, 75, 75, 0.20)"
-INFO_COLOR = "background-color: rgba(255, 190, 50, 0.20)"
+PROBLEM_COLOR = "background-color: rgba(208, 59, 59, 0.18)"
+INFO_COLOR = "background-color: rgba(250, 178, 25, 0.20)"
 MONEY = "${:,.2f}"
+
+
+# Format a dollar amount that can be negative as -$13.20 rather than $-13.20.
+def signed_money(value):
+    return f"-${abs(value):,.2f}" if value < 0 else f"${value:,.2f}"
+
+CHART_CONFIG = {"displayModeBar": False}
+
+# Issue filter labels -> flag columns in the audit table.
+ISSUES = {
+    "Duplicate": "DUPLICATE",
+    "Accessorial not allowed": "ACCESSORIAL_NOT_ALLOWED",
+    "Accessorial fee mismatch": "ACCESSORIAL_AMOUNT_MISMATCH",
+    "Over contract": "OVERBILLED",
+    "Peer mismatch": "PEER_MISMATCH",
+    "Under contract (info)": "UNDERBILLED",
+}
+BADGE_COLOR = {flag: "red" for flag in audit.PROBLEM_FLAGS} | {"UNDERBILLED": "orange"}
 
 
 # --- Helpers -----------------------------------------------------------------
@@ -35,184 +55,320 @@ def highlight_rows(table, problem, info=None):
     return table.style.apply(colors, axis=None)
 
 
-# Show a table full width with no index column.
-def show_table(table):
-    st.dataframe(table, hide_index=True, width="stretch")
+# Draw a Plotly chart full width, optionally calling `on_click` when a bar or point is clicked.
+def show_chart(fig, key=None, on_click=None):
+    if on_click:
+        st.plotly_chart(fig, key=key, on_select=on_click, selection_mode="points", config=CHART_CONFIG)
+    else:
+        st.plotly_chart(fig, key=key, config=CHART_CONFIG)
 
 
-# Show a list of plain-text findings as bullets.
-def show_bullets(lines, empty_text="Nothing found."):
-    if not lines:
-        st.write(empty_text)
-    for line in lines:
-        st.markdown(f"- {line}")
+# The first clicked point's label on a chart (the bar's name on a horizontal bar chart).
+def clicked_label(chart_key):
+    points = st.session_state[chart_key].selection.points
+    return points[0]["y"] if points else None
 
 
-# --- Tabs --------------------------------------------------------------------
+# --- Header ------------------------------------------------------------------
+
+# Four headline numbers across the top of every tab.
+def headline(results):
+    audited, scorecard, skus = results["audited"], results["scorecard"], results["skus"]
+    worst = scorecard.sort_values("On_Time_Pct").iloc[0]
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Leakage found", MONEY.format(audited["Leakage_USD"].sum()), border=True,
+              help="Duplicates + disallowed accessorials + amounts over contract, counted once per invoice.")
+    c2.metric("Flagged invoices", f"{int(audited['Flagged'].sum())} of {len(audited)}", border=True)
+    c3.metric(f"On time · {worst['Carrier']} (worst)", f"{worst['On_Time_Pct']:.0f}%", border=True)
+    severe_above = rules.LTL_DAMAGE_BENCHMARK_PCT * rules.SEVERE_DAMAGE_MULTIPLE
+    c4.metric(f"SKUs with severe damage (> {severe_above:.1f}%)", int(skus["Severe_Damage"].sum()), border=True)
+
+
+# --- Summary -----------------------------------------------------------------
 
 # Summary tab (filled in at step 5).
 def summary_tab(results):
-    st.info("The summary, time saved and answer key check are coming in the next build step.")
+    st.info("The summary by NewAge priority, time saved and the answer key check arrive in the next build step.",
+            icon=":material/construction:")
 
 
-# Invoice Audit tab: expected vs. billed for every invoice, with flags.
+# --- Invoice Audit -----------------------------------------------------------
+
+# When a leakage bar is clicked, inspect that invoice.
+def pick_invoice_from_chart():
+    invoice = clicked_label("leak_chart")
+    if invoice:
+        st.session_state["invoice"] = invoice
+
+
+# When a table row is clicked, inspect that invoice.
+def pick_invoice_from_table():
+    rows = st.session_state["invoice_table"].selection.rows
+    if rows:
+        st.session_state["invoice"] = st.session_state["shown_invoices"][rows[0]]
+
+
+# The red/amber badges and reasons for one invoice.
+def show_invoice_issues(row):
+    flags = [flag for flag in audit.FLAG_COLUMNS if row[flag]]
+    if not flags:
+        st.success("No issues: billed within tolerance of the contract rate.", icon=":material/check_circle:")
+        return
+    st.markdown(" ".join(f":{BADGE_COLOR[f]}-badge[{f.replace('_', ' ').title()}]" for f in flags))
+    if row["Leakage_USD"] > 0:
+        st.markdown(f"**{MONEY.format(row['Leakage_USD'])} at risk** ({row['Leakage_Type'].lower()})")
+    for reason in row["Reason"].split(" | "):
+        st.markdown(f"- {reason}")
+
+
+# Invoice Audit tab: where money leaks, a step-by-step check of any invoice, and the full table.
 def invoice_audit_tab(results):
     audited = results["audited"]
-    flagged = audited["Flagged"]
-    underbilled = audited["UNDERBILLED"]
+    st.session_state.setdefault("invoice", audited.loc[audited["Leakage_USD"].idxmax(), "Invoice_ID"])
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Invoices audited", len(audited))
-    c2.metric("Flagged invoices", int(flagged.sum()))
-    c3.metric("Leakage found", MONEY.format(audited["Leakage_USD"].sum()))
-    c4.metric("Back-billing risks", int(underbilled.sum()))
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        show_chart(charts.leakage_by_invoice(audited), key="leak_chart", on_click=pick_invoice_from_chart)
+    with right:
+        st.selectbox("Inspect an invoice", audited["Invoice_ID"], key="invoice")
+        row = audited[audited["Invoice_ID"] == st.session_state["invoice"]].iloc[0]
+        show_chart(charts.invoice_breakdown(row))
+        if row["DUPLICATE"]:
+            st.caption("This invoice is a duplicate, so NewAge should pay $0 on it. "
+                       "The bars show what the original shipment should cost.")
+        show_invoice_issues(row)
 
-    st.caption(
-        "Red rows: NewAge may be paying too much. Amber rows: billed below contract, so the "
-        "carrier may send a correction later (information only). The audit never reads the Notes column."
-    )
-    flagged_only = st.toggle("Show flagged only")
+    st.divider()
+    st.subheader("All invoices")
+    f1, f2, f3 = st.columns([2, 3, 1], vertical_alignment="bottom")
+    carriers = f1.multiselect("Carrier", sorted(audited["Carrier"].unique()), placeholder="All carriers")
+    issues = f2.multiselect("Issue", list(ISSUES), placeholder="Any issue or none")
+    flagged_only = f3.toggle("Flagged only", key="flagged_only")
 
+    shown = audited
+    if carriers:
+        shown = shown[shown["Carrier"].isin(carriers)]
+    if issues:
+        shown = shown[shown[[ISSUES[i] for i in issues]].any(axis=1)]
+    if flagged_only:
+        shown = shown[shown["Flagged"]]
+    st.session_state["shown_invoices"] = list(shown["Invoice_ID"])
+    st.caption(f"{len(shown)} invoices · red = NewAge may be paying too much · amber = billed under contract "
+               "(back-billing risk) · click a row to inspect it above · the audit never reads the Notes column")
+    show_invoice_table(shown)
+
+
+# The audit table with every piece of the math as its own column.
+def show_invoice_table(shown):
     columns = {
         "Invoice_ID": "Invoice", "Carrier": "Carrier", "Delivery_Type": "Delivery",
         "Weight_lbs": "Weight (lb)", "Accessorial_Type": "Accessorial",
         "Base": "Base", "Fuel": "Fuel", "Allowed_Accessorial": "Allowed accessorial",
         "Expected_Total": "Expected", "Billed_Amount": "Billed",
         "Variance_USD": "Variance $", "Variance_Pct": "Variance %",
-        **{flag: flag for flag in audit.FLAG_COLUMNS},
         "Leakage_USD": "Leakage", "Reason": "Reason",
     }
-    table = audited[list(columns)].rename(columns=columns)
-    for flag in audit.FLAG_COLUMNS:
-        table[flag] = table[flag].map({True: "✓", False: ""})
-
-    if flagged_only:
-        table, flagged, underbilled = table[flagged], flagged[flagged], underbilled[flagged]
-
+    table = shown[list(columns)].rename(columns=columns).reset_index(drop=True)
+    flagged = shown["Flagged"].reset_index(drop=True)
+    underbilled = shown["UNDERBILLED"].reset_index(drop=True)
     money = ["Base", "Fuel", "Allowed accessorial", "Expected", "Billed", "Variance $", "Leakage"]
     styled = highlight_rows(table, flagged, underbilled).format(
-        {**{c: MONEY for c in money}, "Variance %": "{:+.1f}%", "Weight (lb)": "{:g}"}
+        {**{c: MONEY for c in money}, "Variance $": signed_money, "Variance %": "{:+.1f}%", "Weight (lb)": "{:g}"}
     )
-    show_table(styled)
+    st.dataframe(styled, hide_index=True, width="stretch", key="invoice_table",
+                 on_select=pick_invoice_from_table, selection_mode="single-row")
 
 
-# Carrier Scorecard tab: billing problems and delivery performance per carrier.
+# --- Carrier Scorecard -------------------------------------------------------
+
+# When a carrier bar is clicked, focus the scorecard on that carrier.
+def pick_carrier_from_chart():
+    carrier = clicked_label("carrier_chart")
+    if carrier:
+        st.session_state["carrier"] = carrier
+
+
+# One bordered card per carrier with its key numbers and warning badges.
+def carrier_card(card):
+    with st.container(border=True):
+        st.markdown(f"**{card['Carrier']}**")
+        st.metric("$ over contract", MONEY.format(card["Over_USD"]))
+        st.metric("On time", f"{card['On_Time_Pct']:.0f}%")
+        badges = []
+        if card["Repeat_Issue"]:
+            badges.append(":red-badge[Repeat billing issue]")
+        if card["Late_Rate_Pct"] >= rules.LATE_PATTERN_RATE_PCT:
+            badges.append(f":red-badge[{card['Late']:g} of {card['Delivered']:g} late]")
+        if card["Damaged"]:
+            badges.append(f":orange-badge[{card['Damaged']:g} damaged]")
+        if card["In_Transit"]:
+            badges.append(f":gray-badge[{card['In_Transit']:g} in transit]")
+        st.markdown(" ".join(badges) or ":green-badge[No issues]")
+
+
+# Carrier Scorecard tab: cards, two charts, and a drill-down into one carrier.
 def scorecard_tab(results):
-    st.subheader("Carrier scorecard")
-    st.caption("Sorted by $ over contract, highest first. Repeat issue = "
-               f"{rules.REPEAT_ISSUE_MIN_FLAGS} or more flagged invoices.")
-    scorecard = results["scorecard"].copy()
-    scorecard["Repeat_Issue"] = scorecard["Repeat_Issue"].map({True: "Yes", False: ""})
-    money = ["Total_Billed", "Total_Expected", "Over_USD", "Under_USD"]
-    styled = highlight_rows(scorecard, scorecard["Repeat_Issue"] == "Yes").format(
-        {**{c: MONEY for c in money}, "On_Time_Pct": "{:.0f}%", "Late_Rate_Pct": "{:.0f}%",
-         "Avg_Days_Late": "{:.1f}"},
-        na_rep="—",
-    )
-    show_table(styled)
+    scorecard = results["scorecard"]
+    for column, (_, card) in zip(st.columns(len(scorecard)), scorecard.iterrows()):
+        with column:
+            carrier_card(card)
 
-    st.subheader("By delivery type")
-    show_table(results["perf_by_type"].style.format(
-        {"On_Time_Pct": "{:.0f}%", "Late_Rate_Pct": "{:.0f}%", "Avg_Days_Late": "{:.1f}"}, na_rep="—"
-    ))
+    left, right = st.columns(2, gap="large")
+    with left:
+        show_chart(charts.over_by_carrier(scorecard), key="carrier_chart", on_click=pick_carrier_from_chart)
+    with right:
+        show_chart(charts.on_time_by_carrier(results["perf_by_type"]))
+
+    st.session_state.setdefault("carrier", scorecard.iloc[0]["Carrier"])
+    carrier = st.segmented_control("Drill into a carrier", list(scorecard["Carrier"]), key="carrier")
+    if carrier:
+        show_carrier_detail(results, carrier)
+
+    with st.expander("Full scorecard table"):
+        st.dataframe(scorecard.style.format(
+            {"Total_Billed": MONEY, "Total_Expected": MONEY, "Over_USD": MONEY, "Under_USD": MONEY,
+             "On_Time_Pct": "{:.0f}%", "Late_Rate_Pct": "{:.0f}%", "Avg_Days_Late": "{:.1f}"}, na_rep="—"),
+            hide_index=True, width="stretch")
+        st.caption(f"Repeat issue = {rules.REPEAT_ISSUE_MIN_FLAGS} or more flagged invoices. "
+                   "Under contract amounts are back-billing risk, not leakage.")
 
 
-# Damage & Returns tab: SKU damage vs. benchmark, carrier late rates, patterns and actions.
+# One carrier's invoices and shipments side by side.
+def show_carrier_detail(results, carrier):
+    invoices = results["audited"][results["audited"]["Carrier"] == carrier]
+    shipments = results["shipments"][results["shipments"]["Carrier"] == carrier]
+    left, right = st.columns(2, gap="large")
+    with left:
+        st.markdown(f"**Invoices** · {len(invoices)}")
+        table = invoices[["Invoice_ID", "Expected_Total", "Billed_Amount", "Leakage_USD", "Reason"]].rename(
+            columns={"Invoice_ID": "Invoice", "Expected_Total": "Expected", "Billed_Amount": "Billed",
+                     "Leakage_USD": "Leakage"})
+        st.dataframe(highlight_rows(table, invoices["Flagged"], invoices["UNDERBILLED"]).format(
+            {"Expected": MONEY, "Billed": MONEY, "Leakage": MONEY}),
+            hide_index=True, width="stretch")
+    with right:
+        st.markdown(f"**Shipments** · {len(shipments)}")
+        table = shipments[["Order_ID", "SKU", "Delivery_Type", "Promised_Delivery", "Actual_Delivery",
+                           "Days_Late", "Status"]].rename(
+            columns={"Order_ID": "Order", "Delivery_Type": "Delivery", "Promised_Delivery": "Promised",
+                     "Actual_Delivery": "Delivered", "Days_Late": "Days late"})
+        problem = shipments["Late"] | shipments["Damaged"]
+        st.dataframe(highlight_rows(table, problem).format({"Days late": "{:.0f}"}, na_rep="—"),
+                     hide_index=True, width="stretch")
+
+
+# --- Damage & Returns --------------------------------------------------------
+
+# Damage & Returns tab: the patterns found, SKU damage vs. benchmark, a delivery timeline, and actions.
 def damage_tab(results):
-    skus = results["skus"]
-    benchmark = rules.LTL_DAMAGE_BENCHMARK_PCT
-    st.subheader("SKU damage and returns")
-    st.caption(
-        f"Industry LTL damage benchmark: {benchmark}%. Elevated = above "
-        f"{rules.ELEVATED_DAMAGE_MULTIPLE}x ({benchmark * rules.ELEVATED_DAMAGE_MULTIPLE:.2f}%), shown amber. "
-        f"Severe = above {rules.SEVERE_DAMAGE_MULTIPLE}x ({benchmark * rules.SEVERE_DAMAGE_MULTIPLE:.1f}%), shown red."
-    )
-    columns = ["SKU", "Product_Name", "Category", "Big_Bulky", "Total_Shipped_90d", "Total_Returned_90d",
-               "Return_Rate_Pct", "Damage_Rate_Pct", "Return_Reason_Primary"]
-    styled = highlight_rows(skus[columns], skus["Severe_Damage"], skus["Elevated_Damage"]).format(
-        {"Return_Rate_Pct": "{:.1f}%", "Damage_Rate_Pct": "{:.1f}%"}
-    )
-    show_table(styled)
-
-    st.subheader("Late and damaged deliveries by carrier and delivery type")
-    perf = results["perf_by_type"]
-    late = perf["Late_Rate_Pct"] >= rules.LATE_PATTERN_RATE_PCT
-    show_table(highlight_rows(perf, late).format(
-        {"On_Time_Pct": "{:.0f}%", "Late_Rate_Pct": "{:.0f}%", "Avg_Days_Late": "{:.1f}"}, na_rep="—"
-    ))
-
-    st.subheader("Patterns found")
-    show_bullets(results["late_patterns"] + results["damage_patterns"])
+    for line in results["late_patterns"]:
+        st.error(line, icon=":material/schedule:")
+    severe = [line for line in results["damage_patterns"] if line.startswith("Severe")]
+    if severe:
+        st.warning("  \n".join(severe), icon=":material/broken_image:")
     for note in results["confound_notes"]:
-        st.warning(note)
+        st.info(note, icon=":material/help:")
+
+    left, right = st.columns(2, gap="large")
+    with left:
+        show_chart(charts.sku_damage(results["skus"]))
+    with right:
+        shipments = results["shipments"]
+        options = sorted(shipments["Carrier"].unique())
+        picked = st.pills("Carriers on the timeline", options, default=options, selection_mode="multi",
+                          format_func=lambda carrier: carrier.split()[0])
+        show_chart(charts.delivery_timeline(shipments[shipments["Carrier"].isin(picked)]))
 
     st.subheader("Recommended actions")
-    show_bullets(results["actions"])
+    for number, action in enumerate(results["actions"], start=1):
+        with st.container(border=True):
+            st.markdown(f"**{number}.** {action}")
 
+    with st.expander("SKU table"):
+        skus = results["skus"]
+        columns = ["SKU", "Product_Name", "Category", "Big_Bulky", "Total_Shipped_90d", "Total_Returned_90d",
+                   "Return_Rate_Pct", "Damage_Rate_Pct", "Return_Reason_Primary"]
+        st.dataframe(highlight_rows(skus[columns], skus["Severe_Damage"], skus["Elevated_Damage"]).format(
+            {"Return_Rate_Pct": "{:.1f}%", "Damage_Rate_Pct": "{:.1f}%"}), hide_index=True, width="stretch")
+    with st.expander("All damage findings"):
+        for line in results["damage_patterns"]:
+            st.markdown(f"- {line}")
+
+
+# --- Placeholders for later steps --------------------------------------------
 
 # Recommendations tab (filled in at step 5).
 def recommendations_tab(results):
-    st.info("Cost recommendations with dollar figures are coming in the next build step.")
+    st.info("Cost recommendations with dollar figures arrive in the next build step.",
+            icon=":material/construction:")
 
 
 # Ask Claude tab (filled in at step 6).
 def ask_claude_tab(results):
-    st.info("The Claude assistant (team summary, dispute emails, questions) is coming in build step 6.")
+    st.info("The Claude assistant (team summary, dispute emails, questions) arrives in build step 6.",
+            icon=":material/construction:")
 
+
+# --- Assumptions -------------------------------------------------------------
 
 # Assumptions tab: every rule and assumption from rules.py in plain English.
 def assumptions_tab():
-    st.subheader("How the expected charge is calculated")
-    show_bullets([
-        "Per-CWT carriers: weight ÷ 100 × rate per CWT, but never less than the carrier's minimum charge.",
-        f"Per-pallet carriers: {rules.PALLETS_PER_SHIPMENT} pallet per shipment × rate per pallet, at least the "
-        "minimum charge. **Assumption:** the data has no pallet count; the one Summit invoice says \"1 pallet\".",
-        "Parcel (dimensional) carriers: the minimum charge. **Assumption:** the data has no box dimensions.",
-        "Fuel surcharge = base × the carrier's fuel %. "
-        + ("Also applied to accessorials." if rules.FUEL_APPLIES_TO_ACCESSORIALS else "Not applied to accessorials."),
-        "Expected total = base + fuel + the contract fee for any allowed accessorial.",
-    ])
-    st.subheader("Accessorial rules")
-    show_bullets([
-        f"Residential fee is waived on curbside orders under {rules.RESIDENTIAL_WAIVED_CURBSIDE_UNDER_LBS} lbs "
-        "(NewAge's contract note on INV-88004).",
-        f"**Assumption:** items under {rules.OVERSIZE_MIN_LBS} lbs are not oversize (the data has no box dimensions).",
-        f"Liftgate is allowed only on {', '.join(rules.LIFTGATE_ALLOWED_ON)} orders.",
-        "Any accessorial type not in the carrier's rate table is not allowed.",
-    ])
-    st.subheader("Flags")
-    show_bullets([
-        f"**Overbilled:** billed is more than {rules.OVERBILL_TOLERANCE_PCT}% AND more than "
-        f"${rules.OVERBILL_TOLERANCE_USD} above expected.",
-        f"**Underbilled (back-billing risk):** billed is more than {rules.UNDERBILL_TOLERANCE_PCT}% below "
-        "expected. Information only, not counted as a problem.",
-        "**Duplicate:** same order, weight and amount as an earlier invoice. The first one is kept.",
-        "**Peer mismatch:** same carrier, weight and accessorial billed at different amounts.",
-        "**White-glove note:** the rate table has no white-glove fee, so gaps on white-glove carriers may be "
-        "an uncontracted service charge. Confirm with the carrier.",
-        "**Leakage** is counted once per invoice: the whole invoice for a duplicate, the fee for a disallowed "
-        "accessorial, otherwise the amount overbilled.",
-    ])
-    st.subheader("Carriers and damage")
-    show_bullets([
-        f"A carrier has a **repeat issue** at {rules.REPEAT_ISSUE_MIN_FLAGS} or more flagged invoices.",
-        f"A carrier is a **late-delivery pattern** when {rules.LATE_PATTERN_RATE_PCT}% or more of its delivered "
-        "orders on a delivery type were late.",
-        f"Industry LTL damage benchmark: {rules.LTL_DAMAGE_BENCHMARK_PCT}% (2025 shipper study). "
-        f"Elevated = above {rules.ELEVATED_DAMAGE_MULTIPLE}x; severe (fix first) = above "
-        f"{rules.SEVERE_DAMAGE_MULTIPLE}x, our choice to rank the elevated SKUs.",
-    ])
+    sections = {
+        ":material/calculate: How the expected charge is calculated": [
+            "Per-CWT carriers: weight ÷ 100 × rate per CWT, but never less than the carrier's minimum charge.",
+            f"Per-pallet carriers: {rules.PALLETS_PER_SHIPMENT} pallet per shipment × rate per pallet, at least "
+            "the minimum charge. **Assumption:** the data has no pallet count; the one Summit invoice says \"1 pallet\".",
+            "Parcel (dimensional) carriers: the minimum charge. **Assumption:** the data has no box dimensions.",
+            "Fuel surcharge = base × the carrier's fuel %. "
+            + ("Also applied to accessorials." if rules.FUEL_APPLIES_TO_ACCESSORIALS else "Not applied to accessorials."),
+            "Expected total = base + fuel + the contract fee for any allowed accessorial.",
+        ],
+        ":material/rule: Accessorial rules": [
+            f"Residential fee is waived on curbside orders under {rules.RESIDENTIAL_WAIVED_CURBSIDE_UNDER_LBS} lbs "
+            "(NewAge's contract note on INV-88004).",
+            f"**Assumption:** items under {rules.OVERSIZE_MIN_LBS} lbs are not oversize (the data has no box dimensions).",
+            f"Liftgate is allowed only on {', '.join(rules.LIFTGATE_ALLOWED_ON)} orders.",
+            "Any accessorial type not in the carrier's rate table is not allowed.",
+        ],
+        ":material/flag: Flags": [
+            f"**Overbilled:** billed is more than {rules.OVERBILL_TOLERANCE_PCT}% AND more than "
+            f"${rules.OVERBILL_TOLERANCE_USD} above expected.",
+            f"**Underbilled (back-billing risk):** billed is more than {rules.UNDERBILL_TOLERANCE_PCT}% below "
+            "expected. Information only, not counted as a problem.",
+            "**Duplicate:** same order, weight and amount as an earlier invoice. The first one is kept.",
+            "**Peer mismatch:** same carrier, weight and accessorial billed at different amounts.",
+            "**White-glove note:** the rate table has no white-glove fee, so gaps on white-glove carriers may be "
+            "an uncontracted service charge. Confirm with the carrier.",
+            "**Leakage** is counted once per invoice: the whole invoice for a duplicate, the fee for a disallowed "
+            "accessorial, otherwise the amount overbilled.",
+        ],
+        ":material/local_shipping: Carriers and damage": [
+            f"A carrier has a **repeat issue** at {rules.REPEAT_ISSUE_MIN_FLAGS} or more flagged invoices.",
+            f"A carrier is a **late-delivery pattern** when {rules.LATE_PATTERN_RATE_PCT}% or more of its "
+            "delivered orders on a delivery type were late.",
+            f"Industry LTL damage benchmark: {rules.LTL_DAMAGE_BENCHMARK_PCT}% (2025 shipper study). "
+            f"Elevated = above {rules.ELEVATED_DAMAGE_MULTIPLE}x; severe (fix first) = above "
+            f"{rules.SEVERE_DAMAGE_MULTIPLE}x, our choice to rank the elevated SKUs.",
+        ],
+    }
+    left, right = st.columns(2, gap="large")
+    for i, (title, lines) in enumerate(sections.items()):
+        with (left if i % 2 == 0 else right).container(border=True):
+            st.markdown(f"#### {title}")
+            for line in lines:
+                st.markdown(f"- {line}")
 
 
 # --- Page --------------------------------------------------------------------
 
-# Lay out the page: title and the seven tabs in order.
+# Lay out the page: title, headline numbers, and the seven tabs in order.
 def main():
     st.set_page_config(page_title="NewAge Freight Audit", page_icon="🚚", layout="wide")
     st.title("NewAge Freight Audit Assistant")
     st.caption("Invoice and rate audit, carrier performance, and damage analysis. "
                "Code does all the math; Claude only writes the words.")
     data, results = load_results()
+    headline(results)
 
     tabs = st.tabs(["Summary", "Invoice Audit", "Carrier Scorecard", "Damage & Returns",
                     "Recommendations", "Ask Claude", "Assumptions"])

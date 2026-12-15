@@ -1,0 +1,6 @@
+# Brand accent for both light and dark mode; the viewer's system setting picks the mode.
+[theme.light]
+primaryColor = "#2a78d6"
+
+[theme.dark]
+primaryColor = "#3987e5"
