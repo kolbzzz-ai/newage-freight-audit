@@ -1,0 +1,6 @@
+Carrier,Mode,Rate_Type,Base_Rate_Per_CWT,Base_Rate_Per_Pallet,Fuel_Surcharge_Pct,Min_Charge,Oversize_Fee,Residential_Fee,Liftgate_Fee
+Meridian Freight Lines,LTL,Per_CWT,18.5,0,22,185.0,95.0,65.0,75.0
+Apex LTL Solutions,LTL,Per_CWT,17.25,0,20,175.0,90.0,60.0,70.0
+Summit Transport Co,LTL,Per_Pallet,0,210.0,21,210.0,110.0,70.0,80.0
+Vanguard Parcel Co,Parcel,Dimensional,0,0,18,12.5,45.0,0,0
+Northbridge Carriers,LTL,Per_CWT,19.75,0,23,195.0,100.0,65.0,75.0

@@ -1,0 +1,9 @@
+SKU,Product_Name,Category,Big_Bulky,Weight_lbs,Total_Shipped_90d,Total_Returned_90d,Return_Reason_Primary,Damage_Rate_Pct
+NA-FP-2201,Outdoor Fire Pit - 42in Steel,Fire Pits,Y,85,410,61,Damage,14.9
+NA-PF-3110,6-Piece Patio Sectional Set,Patio Furniture,Y,240,180,34,Damage,18.9
+NA-GZ-5050,12x10 Hardtop Gazebo,Gazebos,Y,310,95,9,Damage,9.5
+NA-SH-7700,10x8 Resin Storage Shed,Sheds,Y,275,140,8,Remorse,4.3
+NA-GR-1890,4-Burner Propane Grill,Grills,Y,120,520,47,Damage,9.0
+NA-UM-0450,11ft Cantilever Patio Umbrella,Patio Accessories,N,45,630,19,Remorse,1.6
+NA-SW-2290,Outdoor Daybed Swing,Patio Furniture,Y,190,110,22,Damage,20.0
+NA-PL-0012,Replacement Grill Grate,Grill Accessories,N,4,890,6,Wrong Item,0.3

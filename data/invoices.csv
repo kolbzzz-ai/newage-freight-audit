@@ -1,0 +1,14 @@
+Invoice_ID,Order_ID,Carrier,Ship_Date,Weight_lbs,Billed_Amount,Accessorial_Type,Accessorial_Amount,Notes
+INV-88001,NA100234,Meridian Freight Lines,2026-09-02,85,212.5,,0,
+INV-88002,NA100235,Northbridge Carriers,2026-09-02,240,474.05,Liftgate,75.0,White-glove order - liftgate expected
+INV-88003,NA100236,Northbridge Carriers,2026-09-03,310,612.43,Oversize,100.0,
+INV-88004,NA100237,Apex LTL Solutions,2026-09-04,120,248.4,Residential,60.0,Flagged: contract says residential fee waived for curbside orders under 150 lbs
+INV-88005,NA100238,Northbridge Carriers,2026-09-05,190,467.16,Liftgate,75.0,
+INV-88006,NA100239,Summit Transport Co,2026-09-05,275,210.0,,0,1 pallet
+INV-88007,NA100240,Vanguard Parcel Co,2026-09-06,45,58.2,Oversize,45.0,Flagged: dims do not exceed carrier oversize threshold per rate table
+INV-88008,NA100241,Meridian Freight Lines,2026-09-07,85,212.5,,0,
+INV-88008-B,NA100241,Meridian Freight Lines,2026-09-07,85,212.5,,0,"Flagged: duplicate of INV-88008, same order/weight/amount"
+INV-88009,NA100242,Northbridge Carriers,2026-09-08,240,612.8,Liftgate,75.0,Flagged: billed amount exceeds contracted rate table calculation by ~$95
+INV-88010,NA100243,Apex LTL Solutions,2026-09-08,120,248.4,,0,
+INV-88011,NA100244,Vanguard Parcel Co,2026-09-09,4,12.5,,0,
+INV-88012,NA100245,Northbridge Carriers,2026-09-10,190,467.16,Liftgate,75.0,

@@ -1,0 +1,13 @@
+Order_ID,SKU,Carrier,Delivery_Type,Ship_Date,Promised_Delivery,Actual_Delivery,Status,Exception_Type
+NA100234,NA-FP-2201,Meridian Freight Lines,Curbside,2026-09-02,2026-09-08,2026-09-08,Delivered,
+NA100235,NA-PF-3110,Northbridge Carriers,White-Glove,2026-09-02,2026-09-09,2026-09-14,Delivered - Late,Carrier Delay
+NA100236,NA-GZ-5050,Northbridge Carriers,White-Glove,2026-09-03,2026-09-10,2026-09-16,Delivered - Late,Carrier Delay
+NA100237,NA-GR-1890,Apex LTL Solutions,Curbside,2026-09-04,2026-09-09,,In Transit,
+NA100238,NA-SW-2290,Northbridge Carriers,White-Glove,2026-09-05,2026-09-12,2026-09-19,Delivered - Late,Carrier Delay
+NA100239,NA-SH-7700,Summit Transport Co,Curbside,2026-09-05,2026-09-11,2026-09-11,Delivered,
+NA100240,NA-UM-0450,Vanguard Parcel Co,Curbside,2026-09-06,2026-09-09,2026-09-09,Delivered,
+NA100241,NA-FP-2201,Meridian Freight Lines,Curbside,2026-09-07,2026-09-13,2026-09-13,Delivered - Damaged,Damage on Arrival
+NA100242,NA-PF-3110,Northbridge Carriers,White-Glove,2026-09-08,2026-09-15,2026-09-21,Delivered - Late,Carrier Delay
+NA100243,NA-GR-1890,Apex LTL Solutions,Curbside,2026-09-08,2026-09-13,2026-09-13,Delivered - Damaged,Damage on Arrival
+NA100244,NA-PL-0012,Vanguard Parcel Co,Curbside,2026-09-09,2026-09-12,2026-09-12,Delivered,
+NA100245,NA-SW-2290,Northbridge Carriers,White-Glove,2026-09-10,2026-09-17,2026-09-24,Delivered - Late,Carrier Delay

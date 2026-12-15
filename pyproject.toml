@@ -1,0 +1,14 @@
+[project]
+name = "newage-freight-audit"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.21.0",
+    "pandas>=3.1.2",
+    "streamlit>=1.68.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
