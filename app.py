@@ -5,6 +5,9 @@ charts are drawn by charts.py.
 Run with:  uv run streamlit run app.py
 """
 
+import base64
+from pathlib import Path
+
 import pandas as pd
 import streamlit as st
 
@@ -22,6 +25,8 @@ def signed_money(value):
     return f"-${abs(value):,.2f}" if value < 0 else f"${value:,.2f}"
 
 CHART_CONFIG = {"displayModeBar": False}
+LOGO = Path(__file__).parent / "assets" / "newage-logo-white.svg"
+BRAND_BLACK = "#0a0a0a"  # NewAge's navigation bar color
 
 # Issue filter labels -> flag columns in the audit table.
 ISSUES = {
@@ -70,6 +75,26 @@ def clicked_label(chart_key):
 
 
 # --- Header ------------------------------------------------------------------
+
+# A dark NewAge-style bar with the white logo and the tool's name.
+def brand_bar():
+    logo = base64.b64encode(LOGO.read_bytes()).decode()
+    st.markdown(
+        f"""
+        <div style="background:{BRAND_BLACK}; border-radius:12px; padding:20px 28px; margin-bottom:8px;
+                    display:flex; align-items:center; gap:24px; flex-wrap:wrap;">
+          <img src="data:image/svg+xml;base64,{logo}" alt="NewAge Products" style="height:44px;">
+          <div style="border-left:1px solid #3a3a38; padding-left:24px; color:#ffffff;">
+            <div style="font-size:1.45rem; font-weight:700; line-height:1.2;">Freight Audit Assistant</div>
+            <div style="font-size:0.85rem; color:#c3c2b7; margin-top:2px;">
+              Invoice and rate audit · carrier performance · damage analysis
+            </div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
 
 # Four headline numbers across the top of every tab.
 def headline(results):
@@ -364,9 +389,8 @@ def assumptions_tab():
 # Lay out the page: title, headline numbers, and the seven tabs in order.
 def main():
     st.set_page_config(page_title="NewAge Freight Audit", page_icon="🚚", layout="wide")
-    st.title("NewAge Freight Audit Assistant")
-    st.caption("Invoice and rate audit, carrier performance, and damage analysis. "
-               "Code does all the math; Claude only writes the words.")
+    brand_bar()
+    st.caption("Code does all the math; Claude only writes the words.")
     data, results = load_results()
     headline(results)
 

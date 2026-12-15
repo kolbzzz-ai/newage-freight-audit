@@ -1,6 +1,7 @@
-# Brand accent for both light and dark mode; the viewer's system setting picks the mode.
+# NewAge brand blue (from newageproducts.com) as the accent in light and dark mode;
+# the viewer's system setting picks the mode.
 [theme.light]
-primaryColor = "#2a78d6"
+primaryColor = "#0072bc"
 
 [theme.dark]
-primaryColor = "#3987e5"
+primaryColor = "#2b93dc"
