@@ -123,3 +123,9 @@ LEAKAGE_ACTION = (
 )
 LEAKAGE_OWNER = CLAIMS_OWNER
 LEAKAGE_MEASURE = "Duplicates and invalid accessorials paid: target $0; share caught before payment: 100%."
+
+# --- AI usage -----------------------------------------------------------------
+
+# Most Claude requests one browser session can make. The app link may be shared, and
+# every request is billed to the team's API key, so this caps what one visitor can spend.
+AI_CALLS_PER_SESSION = 25

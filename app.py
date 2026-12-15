@@ -6,11 +6,14 @@ Run with:  uv run streamlit run app.py
 """
 
 import base64
+import os
 from pathlib import Path
 
+import anthropic
 import pandas as pd
 import streamlit as st
 
+import ai
 import audit
 import charts
 import rules
@@ -443,7 +446,8 @@ def recommendation_card(number, rec):
 # Recommendations tab: cost actions with dollar figures, then one action plan with owners.
 def recommendations_tab(data, results):
     spend = st.number_input("Annual outbound freight spend ($), used only for the yearly estimates",
-                            min_value=0, value=rules.ANNUAL_FREIGHT_SPEND_ESTIMATE, step=500_000)
+                            min_value=0, value=rules.ANNUAL_FREIGHT_SPEND_ESTIMATE, step=500_000,
+                            key="annual_spend")
     st.caption("This is a placeholder: replace it with NewAge's real spend. Yearly figures are rough estimates "
                "scaled up from a 13-invoice sample, not forecasts.")
     recs = audit.cost_recommendations(data, results, spend)
@@ -460,10 +464,118 @@ def recommendations_tab(data, results):
 # --- Ask Claude (step 6) -----------------------------------------------------
 
 
-# Ask Claude tab (filled in at step 6).
-def ask_claude_tab(results):
-    st.info("The Claude assistant (team summary, dispute emails, questions) arrives in build step 6.",
-            icon=":material/construction:")
+# The Anthropic API key from Streamlit secrets (when deployed) or the environment (when run locally).
+def api_key():
+    try:
+        key = st.secrets.get("ANTHROPIC_API_KEY")
+    except Exception:  # no secrets file at all
+        key = None
+    return key or os.environ.get("ANTHROPIC_API_KEY")
+
+
+# Stream one Claude reply onto the page. Returns the text, or None if it couldn't run.
+def run_claude(make_reply):
+    used = st.session_state.get("ai_calls", 0)
+    if used >= rules.AI_CALLS_PER_SESSION:
+        st.warning(f"This session has used its {rules.AI_CALLS_PER_SESSION} Claude requests. "
+                   "Reload the page to start a new session.")
+        return None
+    st.session_state["ai_calls"] = used + 1
+    try:
+        return st.write_stream(make_reply())
+    except anthropic.AuthenticationError:
+        st.error("The API key was rejected. Check the key in the app's secrets.")
+    except anthropic.RateLimitError:
+        st.error("Claude is rate-limited right now. Wait a minute and try again.")
+    except anthropic.APIConnectionError:
+        st.error("Couldn't reach Claude. Check the internet connection and try again.")
+    except anthropic.APIStatusError as error:
+        st.error(f"Claude returned an error ({error.status_code}). Try again in a moment.")
+    return None
+
+
+# Team summary: Claude writes this week's summary from the computed results.
+def summary_section(client, facts_json):
+    st.markdown("#### :material/summarize: Team summary")
+    st.caption("A short weekly summary for the transportation team, one section per priority.")
+    if st.button("Write this week's summary", disabled=client is None):
+        with st.container(border=True):
+            text = run_claude(lambda: ai.team_summary(client, facts_json))
+        if text:
+            st.session_state["team_summary"] = text
+    elif "team_summary" in st.session_state:
+        with st.container(border=True):
+            st.markdown(st.session_state["team_summary"])
+
+
+# Dispute email: Claude drafts one per carrier for a person to review, edit and send themselves.
+def dispute_section(client, facts_json, audited):
+    st.markdown("#### :material/mail: Carrier dispute email")
+    carriers = list(audited.loc[audited["Flagged"]].groupby("Carrier")["Leakage_USD"].sum()
+                    .sort_values(ascending=False).index)
+    carrier = st.selectbox("Carrier", carriers, help="Carriers with flagged invoices, most $ at risk first.")
+    st.caption("Drafted for a person to review. **Nothing is ever sent automatically.**")
+    key = f"dispute_{carrier}"
+    if st.button("Draft dispute email", disabled=client is None):
+        with st.container(border=True):
+            text = run_claude(lambda: ai.dispute_email(client, carrier, facts_json))
+        if text:
+            st.session_state[key] = text
+            st.rerun()
+    if key in st.session_state:
+        st.text_area("Review and edit, then copy into your email", st.session_state[key], height=420,
+                     key=f"edit_{carrier}")
+
+
+# Ask: questions about the results, answered only from the computed data.
+def ask_section(client, facts_json):
+    st.markdown("#### :material/forum: Ask about the results")
+    history = st.session_state.setdefault("chat", [])
+    conversation = st.container()  # earlier and new messages go here, above the question box
+    with conversation:
+        for message in history:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+    suggestion = st.pills("Try a question", [
+        "Which invoices should we dispute first, and why?",
+        "Why is Northbridge flagged?",
+        "What's driving damage, the carriers or the products?",
+        "What would you tell the COO in two sentences?",
+    ], key="suggestion", disabled=client is None)
+    typed = st.chat_input("Ask a question about the audit results", disabled=client is None)
+    question = typed or suggestion
+    if question and question != st.session_state.get("last_question"):
+        st.session_state["last_question"] = question
+        with conversation:
+            with st.chat_message("user"):
+                st.markdown(question)
+            with st.chat_message("assistant"):
+                answer = run_claude(lambda: ai.ask(client, question, facts_json, history))
+        if answer:
+            history += [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
+
+
+# Ask Claude tab: the three AI features, each fed only the numbers the audit computed.
+def ask_claude_tab(data, results):
+    key = api_key()
+    client = ai.make_client(key) if key else None
+    if client is None:
+        st.info("Add an API key to enable. Locally: set ANTHROPIC_API_KEY or add it to .streamlit/secrets.toml. "
+                "Deployed: add it in the app's Secrets settings.", icon=":material/key:")
+    st.caption(f"Claude ({ai.MODEL}) writes the words; the audit code did all the math. Claude sees only the "
+               "results below and is told not to calculate anything.")
+    spend = st.session_state.get("annual_spend", rules.ANNUAL_FREIGHT_SPEND_ESTIMATE)
+    facts_json = ai.facts(results, audit.cost_recommendations(data, results, spend))
+    with st.expander("What Claude sees (the exact data sent with each request)"):
+        st.code(facts_json, language="json")
+
+    left, right = st.columns(2, gap="large")
+    with left:
+        summary_section(client, facts_json)
+    with right:
+        dispute_section(client, facts_json, results["audited"])
+    st.divider()
+    ask_section(client, facts_json)
 
 
 # --- Assumptions -------------------------------------------------------------
@@ -577,7 +689,7 @@ def main():
     with tabs[4]:
         recommendations_tab(data, results)
     with tabs[5]:
-        ask_claude_tab(results)
+        ask_claude_tab(data, results)
     with tabs[6]:
         assumptions_tab()
 
