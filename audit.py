@@ -357,3 +357,22 @@ def recommended_actions(perf_by_type, sku_table):
     if not severe.empty:
         actions.append(rules.DAMAGE_SKU_ACTION.format(skus=", ".join(severe["Product_Name"])))
     return actions
+
+
+# --- Everything at once ------------------------------------------------------
+
+# Run the full audit on the four tables and return every result the app shows.
+def run_audit(data):
+    audited = audit_invoices(data["invoices"], data["rates"], data["shipments"])
+    perf_by_type = delivery_performance(data["shipments"], by=("Carrier", "Delivery_Type"))
+    skus = sku_damage_returns(data["skus"])
+    return {
+        "audited": audited,
+        "scorecard": carrier_scorecard(audited, data["shipments"]),
+        "perf_by_type": perf_by_type,
+        "skus": skus,
+        "late_patterns": late_patterns(perf_by_type),
+        "damage_patterns": damage_patterns(skus),
+        "confound_notes": confound_notes(data["shipments"]),
+        "actions": recommended_actions(perf_by_type, skus),
+    }
