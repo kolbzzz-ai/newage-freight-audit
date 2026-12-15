@@ -4,6 +4,8 @@ Drawing only: every number shown comes from audit.py. Colors follow fixed roles:
 blue/orange/aqua for categories, red/amber/green only when a color means bad/watch/good.
 """
 
+import textwrap
+
 import pandas as pd
 import plotly.graph_objects as go
 
@@ -37,13 +39,21 @@ def finish(fig, title, height, legend_below=False):
         bargap=0.35,
         barcornerradius=4,
         legend=legend,
-        hoverlabel=dict(font_size=13),
+        hoverlabel=dict(font_size=13, align="left"),
         clickmode="event+select",
         dragmode=False,  # no zoom or pan: a normal cursor, and charts can't be dragged out of view
     )
     fig.update_xaxes(zeroline=False, fixedrange=True)
     fig.update_yaxes(showgrid=False, fixedrange=True)
     return fig
+
+
+# Turn an audit reason into short tooltip lines: one line per reason, wrapped so it fits on screen.
+def tooltip_lines(reason, width=55):
+    lines = []
+    for part in reason.split(" | "):
+        lines += textwrap.wrap(part, width)
+    return "<br>".join(lines)
 
 
 # Horizontal bars of dollars at risk per flagged invoice, colored by kind of leakage.
@@ -56,7 +66,7 @@ def leakage_by_invoice(audited):
             continue
         fig.add_bar(
             name=kind, y=rows["Invoice_ID"], x=rows["Leakage_USD"], orientation="h",
-            marker_color=color, customdata=rows[["Carrier", "Reason"]],
+            marker_color=color, customdata=list(zip(rows["Carrier"], rows["Reason"].map(tooltip_lines))),
             text=rows["Leakage_USD"].map("${:,.0f}".format), textposition="outside",
             hovertemplate="<b>%{y}</b> · %{customdata[0]}<br>$%{x:,.2f} at risk<br>%{customdata[1]}<extra></extra>",
         )
