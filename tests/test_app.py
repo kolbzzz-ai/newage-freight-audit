@@ -8,7 +8,7 @@ def test_app_renders_all_tabs_without_errors():
     assert not app.exception
     assert [tab.label for tab in app.tabs] == [
         "Summary", "Invoice Audit", "Carrier Scorecard", "Damage & Returns",
-        "Recommendations", "Ask Claude", "Approach & Assumptions",
+        "Recommendations", "Approach & Assumptions",
     ]
     app.toggle(key="flagged_only").set_value(True).run()
     assert not app.exception

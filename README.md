@@ -7,7 +7,7 @@ A small web app for NewAge Products' transportation team. It reads carrier invoi
 - **Damage & returns:** which SKUs and carriers show elevated damage or late delivery, with a recommended action.
 - **Cost recommendations:** specific actions with dollar figures, an owner and a measure.
 - **Summary:** results tied to NewAge's three priorities: outbound freight cost, incidentals and carrier non-performance.
-- **Ask Claude:** an AI assistant that writes the team summary, drafts carrier dispute emails and answers questions about the results.
+- **Claude, where you need it:** an **Ask Claude** bubble on every tab answers questions about the results while you look at the data; the Summary tab has Claude write the weekly team summary; and the Carrier Scorecard drafts a dispute email for the selected carrier.
 
 Built by Kolby Mailloux for Part 2 of the NewAge Director of Transportation project, using Claude Code.
 

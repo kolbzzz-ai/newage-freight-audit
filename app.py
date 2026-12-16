@@ -136,8 +136,9 @@ def headline_story(results):
     return story
 
 
-# Summary tab: the three priorities, time saved, the answer key check, and what changes at full scale.
-def summary_tab(results):
+# Summary tab: the three priorities, time saved, the answer key check, what changes at full scale,
+# and Claude's written summary for the team.
+def summary_tab(results, client, facts_json):
     p = results["priorities"]
     with st.container(border=True):
         st.markdown(f"#### :material/priority_high: {headline_story(results)}")
@@ -186,6 +187,8 @@ def summary_tab(results):
             "The team maintains the contract rules in one place as contracts change.",
         ]:
             st.markdown(f"- {point}")
+
+    summary_section(client, facts_json)
 
 
 # How long a person would take to audit these invoices by hand, with an editable assumption.
@@ -332,8 +335,9 @@ def carrier_card(card):
         st.markdown(" ".join(badges) or ":green-badge[No issues]")
 
 
-# Carrier Scorecard tab: cards, billing and on-time charts, days late per order, and a drill-down.
-def scorecard_tab(results):
+# Carrier Scorecard tab: cards, billing and on-time charts, days late per order, and a drill-down
+# with a dispute email for the selected carrier.
+def scorecard_tab(results, client, facts_json):
     scorecard = results["scorecard"]
     for column, (_, card) in zip(st.columns(len(scorecard)), scorecard.iterrows()):
         with column:
@@ -353,6 +357,7 @@ def scorecard_tab(results):
     carrier = st.segmented_control("Drill into a carrier", list(scorecard["Carrier"]), key="carrier")
     if carrier:
         show_carrier_detail(results, carrier)
+        dispute_section(client, facts_json, results["audited"], carrier)
 
     with st.expander("Full scorecard table"):
         st.dataframe(scorecard.style.format(
@@ -444,7 +449,7 @@ def recommendations_tab(data, results):
     st.table(pd.DataFrame(plan, index=range(1, len(plan) + 1)))
 
 
-# --- Ask Claude (step 6) -----------------------------------------------------
+# --- Claude: summary, dispute email, and the chat bubble ---------------------
 
 
 # The Anthropic API key from Streamlit secrets (when deployed) or the environment (when run locally).
@@ -479,9 +484,9 @@ def run_claude(make_reply):
 
 # Team summary: Claude writes this week's summary from the computed results.
 def summary_section(client, facts_json):
-    st.markdown("#### :material/summarize: Team summary")
-    st.caption("A short weekly summary for the transportation team, one section per priority.")
-    if st.button("Write this week's summary", disabled=client is None):
+    st.markdown("#### :material/summarize: This week's summary for the team")
+    st.caption("Claude writes a short summary from the results above, one section per priority.")
+    if st.button("Write this week's summary with Claude", disabled=client is None):
         with st.container(border=True):
             text = run_claude(lambda: ai.team_summary(client, facts_json))
         if text:
@@ -492,14 +497,16 @@ def summary_section(client, facts_json):
 
 
 # Dispute email: Claude drafts one per carrier for a person to review, edit and send themselves.
-def dispute_section(client, facts_json, audited):
-    st.markdown("#### :material/mail: Carrier dispute email")
-    carriers = list(audited.loc[audited["Flagged"]].groupby("Carrier")["Leakage_USD"].sum()
-                    .sort_values(ascending=False).index)
-    carrier = st.selectbox("Carrier", carriers, help="Carriers with flagged invoices, most $ at risk first.")
-    st.caption("Drafted for a person to review. **Nothing is ever sent automatically.**")
+def dispute_section(client, facts_json, audited, carrier):
+    flagged = audited[(audited["Carrier"] == carrier) & audited["Flagged"]]
+    if flagged.empty:
+        st.caption(f"{carrier} has no flagged invoices, so there's nothing to dispute.")
+        return
+    st.markdown(f"#### :material/mail: Dispute email to {carrier}")
+    st.caption(f"Claude drafts an email covering the {len(flagged)} flagged invoice(s) above, for a person to "
+               "review and edit. **Nothing is ever sent automatically.**")
     key = f"dispute_{carrier}"
-    if st.button("Draft dispute email", disabled=client is None):
+    if st.button(f"Draft dispute email to {carrier}", disabled=client is None):
         with st.container(border=True):
             text = run_claude(lambda: ai.dispute_email(client, carrier, facts_json))
         if text:
@@ -512,7 +519,6 @@ def dispute_section(client, facts_json, audited):
 
 # Ask: questions about the results, answered only from the computed data.
 def ask_section(client, facts_json):
-    st.markdown("#### :material/forum: Ask about the results")
     history = st.session_state.setdefault("chat", [])
     conversation = st.container()  # earlier and new messages go here, above the question box
     with conversation:
@@ -538,27 +544,27 @@ def ask_section(client, facts_json):
             history += [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
 
 
-# Ask Claude tab: the three AI features, each fed only the numbers the audit computed.
-def ask_claude_tab(data, results):
+# The Claude client (None without an API key) and the computed results Claude is allowed to see.
+def claude_setup(data, results):
     key = api_key()
     client = ai.make_client(key) if key else None
-    if client is None:
-        st.info("Add an API key to enable. Locally: set ANTHROPIC_API_KEY or add it to .streamlit/secrets.toml. "
-                "Deployed: add it in the app's Secrets settings.", icon=":material/key:")
-    st.caption(f"Claude ({ai.MODEL}) writes the words; the audit code did all the math. Claude sees only the "
-               "results below and is told not to calculate anything.")
     spend = st.session_state.get("annual_spend", rules.ANNUAL_FREIGHT_SPEND_ESTIMATE)
-    facts_json = ai.facts(results, audit.cost_recommendations(data, results, spend))
-    with st.expander("What Claude sees (the exact data sent with each request)"):
-        st.code(facts_json, language="json")
+    return client, ai.facts(results, audit.cost_recommendations(data, results, spend))
 
-    left, right = st.columns(2, gap="large")
-    with left:
-        summary_section(client, facts_json)
-    with right:
-        dispute_section(client, facts_json, results["audited"])
-    st.divider()
-    ask_section(client, facts_json)
+
+# A floating "Ask Claude" bubble in the bottom-right corner, available on every tab.
+def claude_bubble(client, facts_json):
+    with st.container(key="claude_bubble"):
+        with st.popover("Ask Claude", icon=":material/forum:"):
+            st.markdown("**Ask about the audit results**")
+            st.caption("Claude answers only from the audit's computed numbers and doesn't calculate anything.")
+            if client is None:
+                st.info("Add an API key to enable. Locally: set ANTHROPIC_API_KEY or add it to "
+                        ".streamlit/secrets.toml. Deployed: add it in the app's Secrets settings.",
+                        icon=":material/key:")
+            ask_section(client, facts_json)
+            with st.expander("What Claude sees (the exact data sent with each request)"):
+                st.code(facts_json, language="json")
 
 
 # --- Assumptions -------------------------------------------------------------
@@ -649,32 +655,43 @@ def assumptions_tab():
 
 # --- Page --------------------------------------------------------------------
 
-# Lay out the page: title, headline numbers, and the seven tabs in order.
+# Lay out the page: title, headline numbers, the six tabs in order, and the Ask Claude bubble.
 def main():
     st.set_page_config(page_title="NewAge Freight Audit", page_icon="🚚", layout="wide")
-    # Keep the normal arrow cursor everywhere on the charts.
-    st.html("<style>.js-plotly-plot, .js-plotly-plot * { cursor: default !important; }</style>")
+    # Normal arrow cursor on charts; the Ask Claude bubble floats bottom-right with a scrollable panel.
+    st.html("<style>"
+            ".js-plotly-plot, .js-plotly-plot * { cursor: default !important; }"
+            ".st-key-claude_bubble { position: fixed; bottom: 24px; right: 24px; z-index: 1000; width: auto; }"
+            # The bubble button: NewAge blue pill, white bold text, shadow, so it's easy to spot.
+            ".st-key-claude_bubble button { background: #0072bc !important; color: #ffffff !important;"
+            " border: none !important; border-radius: 999px !important; padding: 12px 22px !important;"
+            " font-weight: 700 !important; font-size: 1rem !important;"
+            " box-shadow: 0 6px 20px rgba(0, 114, 188, 0.45) !important; }"
+            ".st-key-claude_bubble button:hover { background: #005a94 !important; }"
+            ".st-key-claude_bubble button * { color: #ffffff !important; }"
+            "[data-testid='stPopoverBody'] { width: min(480px, 92vw); max-height: 75vh; overflow-y: auto; }"
+            "</style>")
     brand_bar()
     st.caption("Code does all the math; Claude only writes the words.")
     data, results = load_results()
+    client, facts_json = claude_setup(data, results)
     headline(results)
 
     tabs = st.tabs(["Summary", "Invoice Audit", "Carrier Scorecard", "Damage & Returns",
-                    "Recommendations", "Ask Claude", "Approach & Assumptions"])
+                    "Recommendations", "Approach & Assumptions"])
     with tabs[0]:
-        summary_tab(results)
+        summary_tab(results, client, facts_json)
     with tabs[1]:
         invoice_audit_tab(results)
     with tabs[2]:
-        scorecard_tab(results)
+        scorecard_tab(results, client, facts_json)
     with tabs[3]:
         damage_tab(results)
     with tabs[4]:
         recommendations_tab(data, results)
     with tabs[5]:
-        ask_claude_tab(data, results)
-    with tabs[6]:
         assumptions_tab()
+    claude_bubble(client, facts_json)
 
 
 main()
