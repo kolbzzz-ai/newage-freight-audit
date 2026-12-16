@@ -1,5 +1,7 @@
 # NewAge Freight Audit Assistant
 
+**Live app:** https://newage-freight-audit.streamlit.app/ (no login needed)
+
 A small web app for NewAge Products' transportation team. It reads carrier invoices, the carrier rate table, shipment tracking and SKU returns, then shows:
 
 - **Invoice & rate audit:** what each invoice *should* have cost under the contract vs. what was billed, with every discrepancy flagged and explained.
