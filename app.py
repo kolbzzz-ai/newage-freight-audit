@@ -132,7 +132,12 @@ def headline_story(results):
     story = (f"**{top}** is the most overbilled carrier ({MONEY.format(p['top_carrier_usd'])} over contract) "
              f"and delivered {on_time:.0f}% of its orders on time.")
     if any(note.startswith(top) for note in results["confound_notes"]):
-        story += " It also carries every white-glove order, so fixing one carrier moves all three priorities."
+        story += " It also carries every white-glove order."
+    touched = p["top_carrier_priorities"]
+    if len(touched) > 1:
+        count = {2: "two", 3: "all three"}[len(touched)]
+        story += (f" Fixing this one carrier addresses {count} of NewAge's three priorities: "
+                  f"{' and '.join(touched)}.")
     return story
 
 
@@ -161,9 +166,9 @@ def summary_tab(results, client, facts_json):
     with c3:
         returns = results["damage_returns"]
         points = [f"{returns['pct']:g}% of returned units are on SKUs whose main return reason is damage"]
-        if results["damage_links"] and "follows the product" in results["damage_links"][-1]:
-            points.insert(0, f"{p['damaged_orders']} orders damaged on arrival, on different carriers but both "
-                             "high-damage SKUs: fix packaging first")
+        if results["damage_links"] and "points to packaging" in results["damage_links"][-1]:
+            points.insert(0, f"{p['damaged_orders']} orders damaged on arrival, both high-damage SKUs on different "
+                             "carriers: points to packaging, though 2 orders is too few to be sure")
         if p["late_carriers"]:
             late = p["late_carriers"][0]
             points.insert(0, f"{late['Carrier']}, {late['Delivery_Type']}: average {late['Avg_Days_Late']:g} days late")
@@ -397,7 +402,7 @@ def show_carrier_detail(results, carrier):
 # Damage & Returns tab: the one conclusion the charts can't show alone, SKU damage vs. benchmark, the SKU table.
 def damage_tab(results):
     links = results["damage_links"]
-    if links and "follows the product" in links[-1]:
+    if links and "points to packaging" in links[-1]:
         st.info(links[-1], icon=":material/link:")
 
     show_chart(charts.sku_damage(results["skus"]))

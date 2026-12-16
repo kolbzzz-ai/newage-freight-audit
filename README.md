@@ -35,7 +35,7 @@ When tested against the live API, every dollar figure and percentage in Claude's
 | **Accessorials that shouldn't apply** | INV-88004 residential fee on a 120 lb curbside order ($60); INV-88007 oversize fee on a 45 lb item ($45) |
 | **Peer mismatch** | INV-88002 and INV-88009: same carrier, weight and liftgate, billed $474.05 vs. $612.80 |
 | **Northbridge late on 5 of 5 white-glove orders** | Average 6.2 days late; Northbridge carries every white-glove order |
-| **Damage follows the product** | Both damaged-on-arrival orders were high-damage SKUs (Fire Pit 14.9%, Grill 9.0%) on two different carriers |
+| **Damage points to the product** | Both damaged-on-arrival orders were high-damage SKUs (Fire Pit 14.9%, Grill 9.0%) on two different carriers, which points to packaging rather than one carrier. Only 2 orders, so a lead, not proof. |
 | **84% of returned units** | Are on SKUs whose main return reason is damage (173 of 206) |
 | **Every per-weight LTL invoice hit the minimum charge** | 9 of 9; a shipment needs ~1,000 lb before the per-weight rate matters, and the heaviest SKU is 310 lb |
 

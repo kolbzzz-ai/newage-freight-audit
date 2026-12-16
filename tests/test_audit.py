@@ -125,7 +125,7 @@ def test_damaged_orders_linked_to_high_damage_skus(full):
     links = full["damage_links"]
     assert any("NA100241" in line and "Fire Pit" in line for line in links)
     assert any("NA100243" in line and "Grill" in line for line in links)
-    assert "follows the product" in links[-1]
+    assert "points to packaging" in links[-1] and "too few to be sure" in links[-1]
 
 
 def test_damage_driven_return_share(full):
@@ -150,6 +150,8 @@ def test_priority_summary_adds_up_to_total_leakage(full):
     assert p["top_carrier"] == "Northbridge Carriers"
     assert p["over_contract_usd"] + p["incidentals_usd"] == pytest.approx(full["audited"]["Leakage_USD"].sum())
     assert p["late_carriers"][0]["Carrier"] == "Northbridge Carriers"
+    # Northbridge has no duplicates or bad accessorials, so it touches two priorities, not three.
+    assert p["top_carrier_priorities"] == ["outbound freight cost", "carrier non-performance"]
 
 
 def test_answer_key_found_all_plus_more(full):

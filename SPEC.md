@@ -105,7 +105,7 @@ Sort by $ over, highest first.
   - Carriers with late rate ≥ 50% on a delivery type (expect: Northbridge, White-Glove, 5 of 5 late, ~6 days)
   - SKUs with elevated damage (expect: Daybed Swing 20%, Sectional 18.9%, Fire Pit 14.9%)
   - Note when the data can't separate causes (e.g., Northbridge carries all white-glove orders, so carrier vs. service type can't be separated)
-  - **Damaged-on-arrival orders linked to their SKU**: each damaged shipment with its SKU's damage rate. If damaged orders span more than one carrier and every damaged SKU is elevated, say damage follows the product, not one carrier (expect: Fire Pit 14.9% on Meridian, Grill 9.0% on Apex)
+  - **Damaged-on-arrival orders linked to their SKU**: each damaged shipment with its SKU's damage rate. If damaged orders span more than one carrier and every damaged SKU is elevated, say it points to packaging rather than one carrier, and that 2 orders is too few to be sure (expect: Fire Pit 14.9% on Meridian, Grill 9.0% on Apex)
   - **Damage-driven returns**: returned units on SKUs whose primary return reason is Damage ÷ all returned units (expect: 173 of 206 = 84%). Labeled as based on each SKU's primary reason only.
 - **Recommended actions** (rule-based text, editable in `rules.py`), each with an **owner** and a **measure**:
   - Late white-glove carrier → performance plan with a 30-day target, and qualify a second white-glove carrier

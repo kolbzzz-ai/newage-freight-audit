@@ -378,7 +378,7 @@ def recommended_actions(perf_by_type, sku_table):
     return actions
 
 
-# Each damaged-on-arrival order with its SKU's damage rate, and whether damage follows the product or one carrier.
+# Each damaged-on-arrival order with its SKU's damage rate, and whether damage points to the product or one carrier.
 def damage_on_arrival_links(outcomes, sku_table):
     damaged = outcomes[outcomes["Damaged"]].merge(sku_table, on="SKU")
     lines = []
@@ -392,8 +392,8 @@ def damage_on_arrival_links(outcomes, sku_table):
     if carriers > 1 and damaged["Elevated_Damage"].all():
         which = "Both" if len(damaged) == 2 else f"All {len(damaged)}"
         lines.append(
-            f"{which} damaged deliveries were high-damage products on {carriers} different carriers: "
-            "the problem follows the product, so fix packaging first."
+            f"{which} damaged deliveries were high-damage products on {carriers} different carriers, which "
+            f"points to packaging rather than one carrier. {len(damaged)} orders is too few to be sure."
         )
     return lines
 
@@ -512,6 +512,7 @@ def priority_summary(audited, scorecard, perf_by_type):
     late = perf_by_type[perf_by_type["Late_Rate_Pct"] >= rules.LATE_PATTERN_RATE_PCT]
     top = scorecard.iloc[0]
     return {
+        "top_carrier_priorities": carrier_priorities(audited, late, top["Carrier"]),
         "over_contract_usd": round(over_contract["Leakage_USD"].sum(), 2),
         "over_contract_invoices": len(over_contract),
         "top_carrier": top["Carrier"],
@@ -523,6 +524,19 @@ def priority_summary(audited, scorecard, perf_by_type):
         "damaged_orders": int(perf_by_type["Damaged"].sum()),
         "repeat_issue_carriers": list(scorecard.loc[scorecard["Repeat_Issue"], "Carrier"]),
     }
+
+
+# Which of NewAge's three priorities a carrier actually shows up in.
+def carrier_priorities(audited, late, carrier):
+    leakage = audited.loc[audited["Carrier"] == carrier, "Leakage_Type"]
+    touched = []
+    if (leakage == "Over contract rate").any():
+        touched.append("outbound freight cost")
+    if leakage.isin(["Duplicate invoice", "Accessorial not allowed"]).any():
+        touched.append("incidentals")
+    if (late["Carrier"] == carrier).any():
+        touched.append("carrier non-performance")
+    return touched
 
 
 # Minutes a person would spend auditing these invoices by hand, and hours per 1,000 invoices.
