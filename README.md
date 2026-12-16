@@ -187,6 +187,6 @@ ANTHROPIC_API_KEY = "sk-ant-..."
 
 or set the `ANTHROPIC_API_KEY` environment variable.
 
-**When deployed on Streamlit Community Cloud**, add the same line under the app's **Settings → Secrets**.
+**When deployed on Streamlit Community Cloud**, add the same line under the app's **Settings → Secrets**. Cloud installs from `requirements.txt`, which is generated from the lock file with `uv export --no-dev --no-hashes --no-emit-project -o requirements.txt` (re-run it after adding a package).
 
 **To change a rule**, edit `rules.py` and the audit, flags, charts and recommendations all follow. For example, raising `OVERSIZE_MIN_LBS` to 400 makes INV-88003's oversize fee (a 310 lb item) disallowed. (The tests check today's rules, so they'll flag a change like this; update them when a contract really changes.)
