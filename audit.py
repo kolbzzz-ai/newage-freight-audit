@@ -453,7 +453,7 @@ def minimum_charge_exposure(audited, rates, sku_table):
     saving_pct = saving / current.sum()
     fields = {"best_carrier": best_carrier, "best_cost": best_cost}
     return {
-        "title": "Negotiate the minimum charge, not the rate",
+        "title": "Negotiate the minimum charge",
         "finding": f"{at_minimum} of {len(per_weight)} per-weight LTL invoices were billed at the carrier's minimum "
                    f"charge. A shipment must weigh about {break_even_lbs:,.0f} lb before the per-weight rate "
                    f"matters, and NewAge's heaviest SKU is {sku_table['Weight_lbs'].max():g} lb. The cost of a light "

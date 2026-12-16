@@ -146,18 +146,18 @@ def headline_story(results):
 def summary_tab(results, client, facts_json):
     p = results["priorities"]
     with st.container(border=True):
-        st.markdown(f"#### :material/priority_high: {headline_story(results)}")
+        st.markdown(f"#### {headline_story(results)}")
 
     c1, c2, c3 = st.columns(3)
     with c1:
-        priority_box(":material/payments: Outbound freight cost", MONEY.format(p["over_contract_usd"]),
+        priority_box("Outbound freight cost", MONEY.format(p["over_contract_usd"]),
                      f"over contract on {p['over_contract_invoices']} invoices", [
                          f"{p['top_carrier']}: {MONEY.format(p['top_carrier_usd'])} of it",
                          "Light shipments always pay the carrier's minimum charge, so the minimum is the "
                          "number to negotiate (see Recommendations)",
                      ])
     with c2:
-        priority_box(":material/receipt_long: Incidentals", MONEY.format(p["incidentals_usd"]),
+        priority_box("Incidentals", MONEY.format(p["incidentals_usd"]),
                      "duplicates + accessorials that shouldn't apply", [
                          f"{p['duplicates']} duplicate invoice, {p['bad_accessorials']} accessorials billed "
                          "against the contract rules",
@@ -175,7 +175,7 @@ def summary_tab(results, client, facts_json):
             value, caption = f"{late['Late']:g} of {late['Delivered']:g} late", f"{late['Delivery_Type']} orders"
         else:
             value, caption = "None", "late-delivery patterns"
-        priority_box(":material/local_shipping: Carrier non-performance", value, caption, points)
+        priority_box("Carrier non-performance", value, caption, points)
 
     left, right = st.columns([1, 2], gap="large")
     with left:
@@ -184,7 +184,7 @@ def summary_tab(results, client, facts_json):
         answer_key_box(results["answer_key"])
 
     with st.container(border=True):
-        st.markdown("#### :material/trending_up: What changes at full scale")
+        st.markdown("#### What changes at full scale")
         for point in [
             "Carrier invoices and tracking come in automatically (EDI or API) instead of CSV files.",
             "The audit runs every day, before invoices are paid, across all ~25 carriers.",
@@ -199,7 +199,7 @@ def summary_tab(results, client, facts_json):
 # How long a person would take to audit these invoices by hand, with an editable assumption.
 def time_saved_box(invoice_count):
     with st.container(border=True, height="stretch"):
-        st.markdown("#### :material/timer: Time saved")
+        st.markdown("#### Time saved")
         minutes = st.number_input("Minutes to audit one invoice by hand (assumption)", min_value=1,
                                   max_value=60, value=rules.MANUAL_MINUTES_PER_INVOICE)
         saved = audit.time_saved(invoice_count, minutes)
@@ -211,7 +211,7 @@ def time_saved_box(invoice_count):
 # NewAge's own notes vs. what the tool found without reading them.
 def answer_key_box(key):
     with st.container(border=True, height="stretch"):
-        st.markdown("#### :material/fact_check: Answer key check")
+        st.markdown("#### Answer key check")
         st.markdown(f"NewAge's notes flagged **{key['newage_count']} issues**. The tool found "
                     f"**{key['tool_found']} of {key['newage_count']}** without reading the notes, plus "
                     f"**{len(key['extra_invoices'])} more**: {', '.join(key['extra_invoices'])}.")
@@ -485,7 +485,7 @@ def run_claude(make_reply):
 
 # Team summary: Claude writes this week's summary from the computed results.
 def summary_section(client, facts_json):
-    st.markdown("#### :material/summarize: This week's summary for the team")
+    st.markdown("#### This week's summary for the team")
     st.caption("Claude writes a short summary from the results above, one section per priority.")
     if st.button("Write this week's summary with Claude", disabled=client is None):
         with st.container(border=True):
@@ -503,7 +503,7 @@ def dispute_section(client, facts_json, audited, carrier):
     if flagged.empty:
         st.caption(f"{carrier} has no flagged invoices, so there's nothing to dispute.")
         return
-    st.markdown(f"#### :material/mail: Dispute email to {carrier}")
+    st.markdown(f"#### Dispute email to {carrier}")
     st.caption(f"Claude drafts an email covering the {len(flagged)} flagged invoice(s) above, for a person to "
                "review and edit. **Nothing is ever sent automatically.**")
     key = f"dispute_{carrier}"
@@ -530,7 +530,7 @@ def ask_section(client, facts_json):
         "Which invoices should we dispute first, and why?",
         "Why is Northbridge flagged?",
         "What's driving damage, the carriers or the products?",
-        "What would you tell the COO in two sentences?",
+        "What should we fix first?",
     ], key="suggestion", disabled=client is None)
     typed = st.chat_input("Ask a question about the audit results", disabled=client is None)
     question = typed or suggestion
@@ -572,16 +572,16 @@ def claude_bubble(client, facts_json):
 # What I prioritized, what I left out, and why: the judgment calls behind the tool.
 def approach_section():
     with st.container(border=True):
-        st.markdown("#### :material/route: Approach: what I prioritized, what I left out, and why")
+        st.markdown("#### Approach: what I prioritized, what I left out, and why")
         left, right = st.columns(2, gap="large")
         with left:
             st.markdown("**Prioritized**")
             for point in [
-                "**Invoice and rate audit first.** It's where money is provably recoverable today, and every "
-                "expected charge can be checked by hand.",
-                "**Code does the math, Claude writes the words.** Numbers have to be exact and auditable, so the "
-                "rules are plain code. AI is used where it adds value: summaries, dispute emails, answering questions.",
-                "**An owner and a measure on every action**, so the team can run it, not just read it.",
+                "**Invoice and rate audit first.** It's where we can show money is owed back, and anyone can "
+                "check the math by hand.",
+                "**All the numbers come from the code.** They have to be exact and checkable, so the contract rules "
+                "are plain Python. I used Claude for the writing: the weekly summary, dispute emails and questions.",
+                "**An owner and a measure on every action**, so it's clear who does what.",
                 "**Checked against NewAge's answer key** without reading it during the audit.",
             ]:
                 st.markdown(f"- {point}")
@@ -591,8 +591,8 @@ def approach_section():
                 "**Lane analysis:** the data has no origin or destination.",
                 "**Predictive models:** 12 orders is too few to predict anything.",
                 "**Live system integrations:** the brief says they're not needed.",
-                "**Extra synthetic data:** the sample is enough to prove the logic; invented data would add noise, "
-                "not evidence.",
+                "**Extra synthetic data:** the sample is enough to test the logic, and made-up data wouldn't "
+                "prove anything more.",
                 "**Box dimensions and pallet counts:** not in the data, so the assumptions below are stated instead.",
             ]:
                 st.markdown(f"- {point}")
@@ -602,7 +602,7 @@ def approach_section():
 def assumptions_tab():
     approach_section()
     sections = {
-        ":material/calculate: How the expected charge is calculated": [
+        "How the expected charge is calculated": [
             "Per-CWT carriers: weight ÷ 100 × rate per CWT, but never less than the carrier's minimum charge.",
             f"Per-pallet carriers: {rules.PALLETS_PER_SHIPMENT} pallet per shipment × rate per pallet, at least "
             "the minimum charge. **Assumption:** the data has no pallet count; the one Summit invoice says \"1 pallet\".",
@@ -611,7 +611,7 @@ def assumptions_tab():
             + ("Also applied to accessorials." if rules.FUEL_APPLIES_TO_ACCESSORIALS else "Not applied to accessorials."),
             "Expected total = base + fuel + the contract fee for any allowed accessorial.",
         ],
-        ":material/rule: Accessorial rules": [
+        "Accessorial rules": [
             f"Residential fee is waived on curbside orders under {rules.RESIDENTIAL_WAIVED_CURBSIDE_UNDER_LBS} lbs "
             "(NewAge's contract note on INV-88004).",
             f"**Assumption:** items under {rules.OVERSIZE_MIN_LBS} lbs are not oversize (the data has no box dimensions).",
@@ -619,7 +619,7 @@ def assumptions_tab():
             "homes have no loading dock.",
             "Any accessorial type not in the carrier's rate table is not allowed.",
         ],
-        ":material/flag: Flags": [
+        "Flags": [
             f"**Overbilled:** billed is more than {rules.OVERBILL_TOLERANCE_PCT}% AND more than "
             f"${rules.OVERBILL_TOLERANCE_USD} above expected.",
             f"**Underbilled (back-billing risk):** billed is more than {rules.UNDERBILL_TOLERANCE_PCT}% below "
@@ -631,7 +631,7 @@ def assumptions_tab():
             "**Leakage** is counted once per invoice: the whole invoice for a duplicate, the fee for a disallowed "
             "accessorial, otherwise the amount overbilled.",
         ],
-        ":material/local_shipping: Carriers, damage and estimates": [
+        "Carriers, damage and estimates": [
             f"A carrier has a **repeat issue** at {rules.REPEAT_ISSUE_MIN_FLAGS} or more flagged invoices.",
             f"A carrier is a **late-delivery pattern** when {rules.LATE_PATTERN_RATE_PCT}% or more of its "
             "delivered orders on a delivery type were late.",
@@ -671,7 +671,6 @@ def main():
             "[data-testid='stPopoverBody'] { width: min(480px, 92vw); max-height: 75vh; overflow-y: auto; }"
             "</style>")
     brand_bar()
-    st.caption("Code does all the math; Claude only writes the words.")
     data, results = load_results()
     client, facts_json = claude_setup(data, results)
     headline(results)

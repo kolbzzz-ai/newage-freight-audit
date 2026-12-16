@@ -9,21 +9,17 @@ A small web app for NewAge Products' transportation team. It reads carrier invoi
 - **Damage & returns:** which SKUs and carriers show elevated damage or late delivery, with a recommended action.
 - **Cost recommendations:** specific actions with dollar figures, an owner and a measure.
 - **Summary:** results tied to NewAge's three priorities: outbound freight cost, incidentals and carrier non-performance.
-- **Claude, where you need it:** an **Ask Claude** bubble on every tab answers questions about the results while you look at the data; the Summary tab has Claude write the weekly team summary; and the Carrier Scorecard drafts a dispute email for the selected carrier.
+- **Claude:** an **Ask Claude** button on every tab answers questions about the results. Claude also writes the weekly team summary (Summary tab) and drafts dispute emails (Carrier Scorecard).
 
 Built by Kolby Mailloux for Part 2 of the NewAge Director of Transportation project, using Claude Code.
 
 ---
 
-## The one design rule
+## How it works
 
-**Code does all the math; Claude does the language.**
+All the numbers come from plain Python in `audit.py`, using the contract rules in `rules.py`. Claude never calculates anything: it gets the finished results as JSON and writes the weekly summary, dispute emails and answers to questions, using only those numbers.
 
-Every expected charge, flag, total and estimate is calculated by plain Python in `audit.py`, using the contract rules in `rules.py`. Claude never calculates anything. It receives only the finished results, as JSON, with instructions to use only those numbers and to say so when the data can't answer a question.
-
-Why: audit numbers have to be exact, repeatable and explainable line by line. A rules engine gives that; a language model doesn't. A language model *is* good at the parts that take people time: writing the weekly summary, drafting a firm but professional dispute email, and answering "why?" questions in plain English. So each does the job it's best at.
-
-When tested against the live API, every dollar figure and percentage in Claude's replies (49 of 49) matched the computed results.
+I split it this way because audit numbers have to be exact and repeatable, and a language model isn't. In a test against the live API, every dollar figure and percentage in Claude's replies (49 of 49) matched the computed results.
 
 ---
 
@@ -37,7 +33,7 @@ When tested against the live API, every dollar figure and percentage in Claude's
 | **Accessorials that shouldn't apply** | INV-88004 residential fee on a 120 lb curbside order ($60); INV-88007 oversize fee on a 45 lb item ($45) |
 | **Peer mismatch** | INV-88002 and INV-88009: same carrier, weight and liftgate, billed $474.05 vs. $612.80 |
 | **Northbridge late on 5 of 5 white-glove orders** | Average 6.2 days late; Northbridge carries every white-glove order |
-| **Damage points to the product** | Both damaged-on-arrival orders were high-damage SKUs (Fire Pit 14.9%, Grill 9.0%) on two different carriers, which points to packaging rather than one carrier. Only 2 orders, so a lead, not proof. |
+| **Damage points to the product** | Both damaged-on-arrival orders were high-damage SKUs (Fire Pit 14.9%, Grill 9.0%) on two different carriers, which points to packaging rather than one carrier. Only 2 orders, so it's worth checking but not proven. |
 | **84% of returned units** | Are on SKUs whose main return reason is damage (173 of 206) |
 | **Every per-weight LTL invoice hit the minimum charge** | 9 of 9; a shipment needs ~1,000 lb before the per-weight rate matters, and the heaviest SKU is 310 lb |
 
@@ -114,7 +110,7 @@ All of these live in `rules.py` as named constants, each with a comment saying w
 The brief asks for depth on two or three things over shallow coverage of everything, in roughly 3–5 hours.
 
 **Prioritized**
-- **The invoice and rate audit.** It's where money is provably recoverable today, and every number can be checked by hand.
+- **The invoice and rate audit.** It's where we can show money is owed back, and anyone can check the math by hand.
 - **Explainability.** Every piece of the math is its own column, and every flag has a plain-English reason.
 - **Owners and measures.** Every recommendation names an owner from the team in the brief (Exceptions Team Lead, Senior Transportation Manager, Returns Team Lead) and a measure to check at 30 days.
 - **Checking against NewAge's own answer key**, without letting the audit read it.
@@ -123,9 +119,9 @@ The brief asks for depth on two or three things over shallow coverage of everyth
 - **Lane analysis:** the data has no origin or destination.
 - **Predictive models:** 12 orders is too few to predict anything.
 - **Live system integrations:** the brief says they aren't needed.
-- **Extra synthetic data:** the sample proves the logic; invented data would add noise, not evidence.
+- **Extra synthetic data:** the sample is enough to test the logic, and made-up data wouldn't prove anything more.
 
-### Limits to be honest about
+### Limits
 - **13 invoices and 12 orders is a small sample.** Patterns like "Northbridge is late on every white-glove order" are clear here but need confirming on full volume.
 - **Carrier vs. service type can't be separated.** Northbridge carries every white-glove order, so its late deliveries could be a Northbridge problem, a white-glove problem, or both.
 - **No yearly projections.** Cost recommendations show the dollars and the share of spend in the sample only. 13 invoices are too few to project, and NewAge built the sample to contain errors, so real rates are likely lower. The next step is to re-run on a full month of invoices.

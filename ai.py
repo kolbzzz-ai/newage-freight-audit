@@ -123,7 +123,7 @@ in dispute (Leakage_USD), and the reason in plain words.
 - If the reason mentions a possible white-glove charge that isn't in the contract, ask the carrier to \
 confirm whether such a charge was applied and on what basis.
 - Ask for a credit or corrected invoices, and a reply within 10 business days.
-- Firm and professional; this is a valued carrier relationship.
+- Write it the way an experienced transportation coordinator would: short, direct and polite. Skip stock pleasantries and filler.
 - Sign off as "[Your name], Transportation, NewAge Products". Don't invent names, phone numbers or dates.
 - Plain text only, no markdown symbols: it will be pasted straight into an email."""
     return stream_reply(client, [{"role": "user", "content": prompt}])
