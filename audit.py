@@ -390,9 +390,10 @@ def damage_on_arrival_links(outcomes, sku_table):
         )
     carriers = damaged["Carrier"].nunique()
     if carriers > 1 and damaged["Elevated_Damage"].all():
+        which = "Both" if len(damaged) == 2 else f"All {len(damaged)}"
         lines.append(
-            f"The damaged orders came from {carriers} different carriers, and every damaged SKU already has "
-            "elevated damage: the problem follows the product, so packaging is the first fix, not one carrier."
+            f"{which} damaged deliveries were high-damage products on {carriers} different carriers: "
+            "the problem follows the product, so fix packaging first."
         )
     return lines
 

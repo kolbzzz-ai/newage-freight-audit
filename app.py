@@ -332,7 +332,7 @@ def carrier_card(card):
         st.markdown(" ".join(badges) or ":green-badge[No issues]")
 
 
-# Carrier Scorecard tab: cards, two charts, and a drill-down into one carrier.
+# Carrier Scorecard tab: cards, billing and on-time charts, days late per order, and a drill-down.
 def scorecard_tab(results):
     scorecard = results["scorecard"]
     for column, (_, card) in zip(st.columns(len(scorecard)), scorecard.iterrows()):
@@ -344,6 +344,10 @@ def scorecard_tab(results):
         show_chart(charts.over_by_carrier(scorecard), key="carrier_chart", on_click=pick_carrier_from_chart)
     with right:
         show_chart(charts.on_time_by_carrier(results["perf_by_type"]))
+
+    show_chart(charts.days_late_by_order(results["shipments"]))
+    for note in results["confound_notes"]:
+        st.caption(f"Note: {note}")
 
     st.session_state.setdefault("carrier", scorecard.iloc[0]["Carrier"])
     carrier = st.segmented_control("Drill into a carrier", list(scorecard["Carrier"]), key="carrier")
@@ -385,33 +389,13 @@ def show_carrier_detail(results, carrier):
 
 # --- Damage & Returns --------------------------------------------------------
 
-# Damage & Returns tab: the patterns found, SKU damage vs. benchmark, a delivery timeline, and actions.
+# Damage & Returns tab: the one conclusion the charts can't show alone, SKU damage vs. benchmark, the SKU table.
 def damage_tab(results):
-    for line in results["late_patterns"]:
-        st.error(line, icon=":material/schedule:")
-    severe = [line for line in results["damage_patterns"] if line.startswith("Severe")]
-    if severe:
-        st.warning("  \n".join(severe), icon=":material/broken_image:")
-    for note in results["confound_notes"]:
-        st.info(note, icon=":material/help:")
-    if results["damage_links"]:
-        st.info("  \n".join(results["damage_links"]), icon=":material/link:")
-    returns = results["damage_returns"]
-    st.info(f"{returns['pct']:g}% of returned units ({returns['damage_units']} of {returns['all_units']}) are on "
-            "SKUs whose main return reason is damage. Based on each SKU's main return reason only.",
-            icon=":material/assignment_return:")
+    links = results["damage_links"]
+    if links and "follows the product" in links[-1]:
+        st.info(links[-1], icon=":material/link:")
 
-    left, right = st.columns(2, gap="large")
-    with left:
-        show_chart(charts.sku_damage(results["skus"]))
-    with right:
-        show_chart(charts.days_late_by_order(results["shipments"]))
-
-    st.subheader("Recommended actions")
-    for number, item in enumerate(results["actions"], start=1):
-        with st.container(border=True):
-            st.markdown(f"**{number}.** {item['action']}")
-            st.caption(f"**Owner:** {item['owner']} · **Measure:** {item['measure']}")
+    show_chart(charts.sku_damage(results["skus"]))
 
     with st.expander("SKU table"):
         skus = results["skus"]
@@ -419,9 +403,6 @@ def damage_tab(results):
                    "Return_Rate_Pct", "Damage_Rate_Pct", "Return_Reason_Primary"]
         st.dataframe(highlight_rows(skus[columns], skus["Severe_Damage"], skus["Elevated_Damage"]).format(
             {"Return_Rate_Pct": "{:.1f}%", "Damage_Rate_Pct": "{:.1f}%"}), hide_index=True, width="stretch")
-    with st.expander("All damage findings"):
-        for line in results["damage_patterns"]:
-            st.markdown(f"- {line}")
 
 
 # --- Recommendations ---------------------------------------------------------
