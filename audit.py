@@ -409,24 +409,20 @@ def damage_driven_returns(sku_table):
 
 # --- Cost recommendations ----------------------------------------------------
 
-# Cost action: the carrier with the most $ over contract, with a yearly estimate.
-def top_overbiller(audited, scorecard, shipments, sku_table):
+# Cost action: the carrier with the most $ over contract.
+def top_overbiller(audited, scorecard):
     carrier = scorecard.iloc[0]["Carrier"]
     invoices = audited[audited["Carrier"] == carrier]
     over = invoices.loc[invoices["OVERBILLED"], "Variance_USD"]
     average = over.sum() / len(invoices)
-    carrier_skus = shipments.loc[shipments["Carrier"] == carrier, "SKU"].unique()
-    yearly_units = sku_table.loc[sku_table["SKU"].isin(carrier_skus), "Total_Shipped_90d"].sum() * rules.PERIODS_PER_YEAR
     fields = {"carrier": carrier, "count": int(invoices["Flagged"].sum())}
     return {
         "title": f"Fix {carrier} billing",
         "finding": f"{len(over)} of {len(invoices)} {carrier} invoices are over contract: "
                    f"${over.sum():,.2f} in the sample, ${average:,.2f} per invoice on average.",
         "sample_usd": round(over.sum(), 2),
-        "annual_usd": round(average * yearly_units, 0),
-        "annual_basis": f"${average:,.2f} average over contract × {yearly_units:,.0f} units a year of the SKUs "
-                        f"{carrier} carries (90-day units × {rules.PERIODS_PER_YEAR}), assuming one invoice "
-                        "per unit billed like the sample.",
+        "share_pct": round(over.sum() / invoices["Billed_Amount"].sum() * 100, 1),
+        "share_of": f"of what {carrier} billed",
         "action": rules.TOP_OVERBILLER_ACTION.format(**fields),
         "owner": rules.TOP_OVERBILLER_OWNER,
         "measure": rules.TOP_OVERBILLER_MEASURE.format(**fields),
@@ -441,7 +437,7 @@ def light_shipment_cost(rates):
 
 
 # Cost action: per-weight LTL invoices all hit the minimum charge, so the minimum is the number to negotiate.
-def minimum_charge_exposure(audited, rates, sku_table, annual_spend):
+def minimum_charge_exposure(audited, rates, sku_table):
     rate = rates.set_index("Carrier")
     valid = audited[~audited["DUPLICATE"]]
     per_weight = valid[valid["Carrier"].map(rate["Rate_Type"]) == "Per_CWT"]
@@ -464,10 +460,8 @@ def minimum_charge_exposure(audited, rates, sku_table, annual_spend):
                    f"curbside shipment ranges from ${costs['Light_Shipment_Cost'].min():,.2f} to "
                    f"${costs['Light_Shipment_Cost'].max():,.2f} depending on the carrier.",
         "sample_usd": round(saving, 2),
-        "annual_usd": round(saving_pct * annual_spend * rules.CURBSIDE_SHARE, 0),
-        "annual_basis": f"Bringing every curbside LTL shipment in the sample to ${best_cost:,.2f} saves "
-                        f"{saving_pct:.1%}; × ${annual_spend:,.0f} annual spend (placeholder) × "
-                        f"{rules.CURBSIDE_SHARE:.0%} curbside share. A rough upper bound.",
+        "share_pct": round(saving_pct * 100, 1),
+        "share_of": f"of curbside LTL base + fuel, if every carrier matched ${best_cost:,.2f}",
         "action": rules.MINIMUM_CHARGE_ACTION.format(**fields),
         "owner": rules.MINIMUM_CHARGE_OWNER,
         "measure": rules.MINIMUM_CHARGE_MEASURE,
@@ -476,7 +470,7 @@ def minimum_charge_exposure(audited, rates, sku_table, annual_spend):
 
 
 # Cost action (incidentals): duplicates and disallowed accessorials as a share of billed spend.
-def incidental_leakage(audited, annual_spend):
+def incidental_leakage(audited):
     duplicates = audited.loc[audited["DUPLICATE"], "Leakage_USD"].sum()
     accessorials = audited.loc[audited["ACCESSORIAL_NOT_ALLOWED"] & ~audited["DUPLICATE"], "Leakage_USD"].sum()
     share = (duplicates + accessorials) / audited["Billed_Amount"].sum()
@@ -485,21 +479,20 @@ def incidental_leakage(audited, annual_spend):
         "finding": f"Duplicates (${duplicates:,.2f}) and disallowed accessorials (${accessorials:,.2f}) are "
                    f"{share:.1%} of billed spend in the sample.",
         "sample_usd": round(duplicates + accessorials, 2),
-        "annual_usd": round(share * annual_spend, 0),
-        "annual_basis": f"{share:.1%} × ${annual_spend:,.0f} annual spend (placeholder). NewAge built the sample "
-                        "to contain errors, so the real rate is likely lower.",
+        "share_pct": round(share * 100, 1),
+        "share_of": "of all billed spend",
         "action": rules.LEAKAGE_ACTION,
         "owner": rules.LEAKAGE_OWNER,
         "measure": rules.LEAKAGE_MEASURE,
     }
 
 
-# The cost recommendations, in order, for a given annual spend.
-def cost_recommendations(data, results, annual_spend=rules.ANNUAL_FREIGHT_SPEND_ESTIMATE):
+# The cost recommendations, in order.
+def cost_recommendations(data, results):
     return [
-        top_overbiller(results["audited"], results["scorecard"], data["shipments"], results["skus"]),
-        minimum_charge_exposure(results["audited"], data["rates"], results["skus"], annual_spend),
-        incidental_leakage(results["audited"], annual_spend),
+        top_overbiller(results["audited"], results["scorecard"]),
+        minimum_charge_exposure(results["audited"], data["rates"], results["skus"]),
+        incidental_leakage(results["audited"]),
     ]
 
 

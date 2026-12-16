@@ -430,20 +430,16 @@ def recommendation_card(number, rec):
         with right:
             m1, m2 = st.columns(2)
             m1.metric("In the sample", MONEY.format(rec["sample_usd"]))
-            m2.metric("Yearly estimate", f"${rec['annual_usd']:,.0f}")
-            st.caption(f"**How the estimate is made:** {rec['annual_basis']}")
+            m2.metric("Share of spend", f"{rec['share_pct']:.1f}%", help=f"{rec['share_pct']:.1f}% {rec['share_of']}.")
+            st.caption(f"{rec['share_pct']:.1f}% {rec['share_of']}, in the sample.")
             if "table" in rec:
                 show_chart(charts.light_shipment_cost(rec["table"]))
 
 
 # Recommendations tab: cost actions with dollar figures, then one action plan with owners.
 def recommendations_tab(data, results):
-    spend = st.number_input("Annual outbound freight spend ($), used only for the yearly estimates",
-                            min_value=0, value=rules.ANNUAL_FREIGHT_SPEND_ESTIMATE, step=500_000,
-                            key="annual_spend")
-    st.caption("This is a placeholder: replace it with NewAge's real spend. Yearly figures are rough estimates "
-               "scaled up from a 13-invoice sample, not forecasts.")
-    recs = audit.cost_recommendations(data, results, spend)
+    st.caption(rules.SCALE_NOTE)
+    recs = audit.cost_recommendations(data, results)
     for number, rec in enumerate(recs, start=1):
         recommendation_card(number, rec)
 
@@ -553,8 +549,7 @@ def ask_section(client, facts_json):
 def claude_setup(data, results):
     key = api_key()
     client = ai.make_client(key) if key else None
-    spend = st.session_state.get("annual_spend", rules.ANNUAL_FREIGHT_SPEND_ESTIMATE)
-    return client, ai.facts(results, audit.cost_recommendations(data, results, spend))
+    return client, ai.facts(results, audit.cost_recommendations(data, results))
 
 
 # A floating "Ask Claude" bubble in the bottom-right corner, available on every tab.
@@ -620,7 +615,8 @@ def assumptions_tab():
             f"Residential fee is waived on curbside orders under {rules.RESIDENTIAL_WAIVED_CURBSIDE_UNDER_LBS} lbs "
             "(NewAge's contract note on INV-88004).",
             f"**Assumption:** items under {rules.OVERSIZE_MIN_LBS} lbs are not oversize (the data has no box dimensions).",
-            f"Liftgate is allowed only on {', '.join(rules.LIFTGATE_ALLOWED_ON)} orders.",
+            f"Liftgate is allowed on {' and '.join(t.lower() for t in rules.LIFTGATE_ALLOWED_ON)} orders: "
+            "homes have no loading dock.",
             "Any accessorial type not in the carrier's rate table is not allowed.",
         ],
         ":material/flag: Flags": [
@@ -643,9 +639,7 @@ def assumptions_tab():
             f"Elevated = above {rules.ELEVATED_DAMAGE_MULTIPLE}x; severe (fix first) = above "
             f"{rules.SEVERE_DAMAGE_MULTIPLE}x, our choice to rank the elevated SKUs.",
             "**Damage-driven returns** use each SKU's main return reason; the data has no reason per return.",
-            f"**Yearly estimates** scale the sample up using a placeholder annual spend "
-            f"(${rules.ANNUAL_FREIGHT_SPEND_ESTIMATE:,.0f}, editable on Recommendations), the brief's "
-            f"{rules.CURBSIDE_SHARE:.0%} curbside share, and 90-day SKU volume × {rules.PERIODS_PER_YEAR}.",
+            f"**No yearly projections.** {rules.SCALE_NOTE}",
             f"**Time saved** assumes {rules.MANUAL_MINUTES_PER_INVOICE} minutes to audit one invoice by hand "
             "(editable on Summary).",
         ],

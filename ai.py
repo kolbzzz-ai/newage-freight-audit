@@ -25,7 +25,7 @@ Rules:
 - Do not calculate, add up, estimate, round or project any new number. If a number isn't in the data, \
 don't produce it.
 - If the data doesn't answer something, say so plainly and say what data would be needed.
-- Yearly figures in the data are estimates built on a placeholder annual spend; call them estimates.
+- The data is a 13-invoice sample built to contain errors. Never project figures to a month or a year.
 - Plain, professional tone. Short sentences. No hype, no filler."""
 
 

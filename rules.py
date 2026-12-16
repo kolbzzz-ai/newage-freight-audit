@@ -27,9 +27,10 @@ RESIDENTIAL_WAIVED_CURBSIDE_UNDER_LBS = 150
 # oversize. ASSUMPTION (stated in the UI).
 OVERSIZE_MIN_LBS = 50
 
-# Liftgate is expected (and allowed) on these delivery types only.
-# Source: NewAge's note on INV-88002 ("White-glove order - liftgate expected").
-LIFTGATE_ALLOWED_ON = ["White-Glove"]
+# Liftgate is allowed on these delivery types. NewAge delivers to homes, which have no
+# loading dock, so a liftgate is expected on curbside as well as white-glove orders.
+# NewAge's note on INV-88002 ("White-glove order - liftgate expected") confirms white-glove.
+LIFTGATE_ALLOWED_ON = ["Curbside", "White-Glove"]
 
 # --- Billing tolerances ------------------------------------------------------
 
@@ -64,17 +65,12 @@ LATE_PATTERN_RATE_PCT = 50
 # A carrier with this many flagged invoices or more has a "repeat issue".
 REPEAT_ISSUE_MIN_FLAGS = 2
 
-# --- Annualizing (estimates, clearly labeled in the app) ---------------------
+# --- Scaling up ----------------------------------------------------------------
 
-# PLACEHOLDER annual outbound freight spend, used only to turn a % found in the
-# sample into a yearly $ estimate. Replace with NewAge's real number (editable in the app).
-ANNUAL_FREIGHT_SPEND_ESTIMATE = 10_000_000
-
-# Share of deliveries that are curbside. Source: NewAge's brief (85% curbside / 15% white-glove).
-CURBSIDE_SHARE = 0.85
-
-# The SKU file covers 90 days, so x4 gives a year.
-PERIODS_PER_YEAR = 4
+# Why the cost recommendations show sample $ and %, not yearly $: 13 invoices are too few
+# to project, and NewAge built the sample to contain errors.
+SCALE_NOTE = ("Not projected to a year: 13 invoices are too few, and the sample was built to contain errors, "
+              "so real rates are likely lower. Re-estimate on a full month of invoices.")
 
 # Time for a person to audit one invoice by hand (minutes). ASSUMPTION, editable in the app.
 MANUAL_MINUTES_PER_INVOICE = 5

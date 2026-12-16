@@ -66,7 +66,7 @@ For each invoice, look up the carrier's row in the rate table:
 |---|---|---|
 | Base | 240 ÷ 100 × $19.75 = $47.40, below the $195 minimum | $195.00 |
 | Fuel | $195.00 × 23% | $44.85 |
-| Liftgate | Allowed on white-glove orders; contract fee | $75.00 |
+| Liftgate | Allowed on home deliveries; contract fee | $75.00 |
 | **Expected** | | **$314.85** |
 | Billed | | $612.80 |
 | **Over contract** | 94.6%, well past both tolerances | **$297.95** |
@@ -94,15 +94,13 @@ All of these live in `rules.py` as named constants, each with a comment saying w
 |---|---|
 | Residential fee waived on curbside orders under 150 lb | NewAge's contract note on INV-88004 |
 | Items under 50 lb are not oversize | The data has no box dimensions |
-| Liftgate allowed only on white-glove orders | NewAge's note on INV-88002 |
+| Liftgate allowed on curbside and white-glove orders | Homes have no loading dock; NewAge's note on INV-88002 confirms it for white-glove |
 | 1 pallet per per-pallet shipment | No pallet count in the data; the Summit invoice says "1 pallet" |
 | Parcel shipments at the minimum charge | No box dimensions for dimensional pricing |
 | Fuel surcharge on base only | Common contract structure; one switch in `rules.py` to change it |
 | Overbilled = more than 5% **and** $10 over | Ignore rounding and trivial differences |
 | SKU damage "elevated" above 3× the 1.24% LTL benchmark; "severe" above 10× | Benchmark from a 2025 shipper study; 10× ranks which SKUs to fix first |
 | Repeat issue = 2+ flagged invoices; late pattern = 50%+ late | Simple, explainable thresholds |
-| $10M annual freight spend | **Placeholder**, used only to turn a % into a yearly estimate. Editable in the app. |
-| 85% curbside share | From NewAge's brief |
 | 5 minutes to audit one invoice by hand | Assumption for the time-saved estimate. Editable in the app. |
 
 **Two judgment calls worth knowing:**
@@ -130,7 +128,7 @@ The brief asks for depth on two or three things over shallow coverage of everyth
 ### Limits to be honest about
 - **13 invoices and 12 orders is a small sample.** Patterns like "Northbridge is late on every white-glove order" are clear here but need confirming on full volume.
 - **Carrier vs. service type can't be separated.** Northbridge carries every white-glove order, so its late deliveries could be a Northbridge problem, a white-glove problem, or both.
-- **Yearly estimates are rough.** They scale a 13-invoice sample using a placeholder spend, and NewAge built the sample to contain errors, so real rates are likely lower.
+- **No yearly projections.** Cost recommendations show the dollars and the share of spend in the sample only. 13 invoices are too few to project, and NewAge built the sample to contain errors, so real rates are likely lower. The next step is to re-run on a full month of invoices.
 - **Damage-driven returns use each SKU's main return reason.** The data has no reason per return.
 - **Claude can still word things imperfectly.** That's why dispute emails are drafts in an editable box, and nothing is ever sent automatically.
 
@@ -147,7 +145,7 @@ The brief asks for depth on two or three things over shallow coverage of everyth
 
 ### How I'd iterate next
 1. Get the real rate contracts, including any white-glove fees, and re-run the Northbridge numbers.
-2. Run it on a full month of invoices to replace the placeholder estimates with real ones.
+2. Run it on a full month of invoices to turn the sample percentages into real yearly figures.
 3. Add origin/destination to unlock lane analysis and carrier consolidation.
 4. Track whether disputed credits are actually recovered.
 
@@ -163,7 +161,7 @@ The brief asks for depth on two or three things over shallow coverage of everyth
 | `charts.py` | The charts (Plotly). Drawing only; every number comes from `audit.py`. |
 | `ai.py` | The three Claude calls (summary, dispute email, questions) and the JSON of results Claude is allowed to see. |
 | `data/` | The four CSVs exactly as NewAge sent them. |
-| `tests/` | 20 tests: the expected results for key invoices, scorecard and damage findings, cost recommendations, the answer key, that Notes are never used, and that the app runs with and without an API key. |
+| `tests/` | 21 tests: the expected results for key invoices, scorecard and damage findings, cost recommendations, the answer key, that Notes are never used, and that the app runs with and without an API key. |
 
 **Stack:** Python 3.12 (managed with `uv`), Streamlit, pandas, Plotly, and the Anthropic Python SDK. Claude model: `claude-sonnet-5-5`.
 

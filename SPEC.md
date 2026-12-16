@@ -70,7 +70,7 @@ Each rule is a named constant with a comment saying where it came from.
 
 - `RESIDENTIAL_WAIVED_CURBSIDE_UNDER_LBS = 150`: residential fee waived on curbside orders under 150 lbs (from NewAge's contract note on INV-88004).
 - `OVERSIZE_MIN_LBS = 50`: no box dimensions in the data, so treat items under 50 lbs as not oversize. **Assumption, stated in the UI.**
-- `LIFTGATE_ALLOWED_ON = ["White-Glove"]`: liftgate expected on white-glove orders.
+- `LIFTGATE_ALLOWED_ON = ["Curbside", "White-Glove"]`: homes have no loading dock, so liftgate is expected on any delivery.
 - `OVERBILL_TOLERANCE_PCT = 5` and `OVERBILL_TOLERANCE_USD = 10`: flag only if billed is over expected by more than BOTH.
 - `UNDERBILL_TOLERANCE_PCT = 5`: billed below expected by more than this is a "back-billing risk" (info, not an error).
 - `LTL_DAMAGE_BENCHMARK_PCT = 1.24`: industry LTL damage rate (2025 shipper study). SKU damage is "elevated" above 3× the benchmark.
@@ -120,11 +120,11 @@ Every recommendation names an owner from the team in NewAge's brief and a measur
 
 ## Cost Recommendations
 
-Computed, each with: the finding, the $ in the sample, an annualized estimate (clearly labeled), the action, the owner and the measure.
+Computed, each with: the finding, the $ in the sample, its share of the relevant spend (no yearly projection: the sample is too small and error-seeded), the action, the owner and the measure.
 
-1. **Northbridge billing**: sum of $ over on Northbridge invoices, average per invoice. Annualized estimate = average $ over × white-glove SKU units per year (90-day units × 4 for the white-glove SKUs in the shipments file). Action: dispute flagged invoices, get the white-glove charge written into the contract, rebid if not resolved.
-2. **Rate-structure mismatch: negotiate the minimum charge** (the brief's own example of a cost action). Every per-weight LTL invoice is billed at the carrier's minimum (expect 9 of 9, duplicate excluded): a shipment needs ~1,000 lb to beat the minimum, and NewAge's heaviest SKU is 310 lb. So the per-CWT rate doesn't matter; the minimum + fuel does. Compare carriers on the contract cost of a light curbside shipment (min × (1 + fuel %): Apex $210.00, Meridian $225.70, Northbridge $239.85, Summit $254.10). Sample saving = bringing each curbside LTL shipment down to the best carrier's cost; annualized as that % × annual spend × curbside share (85%, from the brief). Action: use the best minimum as the benchmark to renegotiate the others (don't simply move volume to Apex: it has its own billing and damage issues).
-3. **Stop incidental leakage before payment**: duplicates + disallowed accessorials as a % of billed spend. Annualized as that % × annual spend. Use a placeholder for annual spend, editable in the UI: `ANNUAL_FREIGHT_SPEND_ESTIMATE` in `rules.py`.
+1. **Northbridge billing**: sum of $ over on Northbridge invoices, average per invoice. Share = $ over ÷ Northbridge's billed spend. Action: dispute flagged invoices, get the white-glove charge written into the contract, rebid if not resolved.
+2. **Rate-structure mismatch: negotiate the minimum charge** (the brief's own example of a cost action). Every per-weight LTL invoice is billed at the carrier's minimum (expect 9 of 9, duplicate excluded): a shipment needs ~1,000 lb to beat the minimum, and NewAge's heaviest SKU is 310 lb. So the per-CWT rate doesn't matter; the minimum + fuel does. Compare carriers on the contract cost of a light curbside shipment (min × (1 + fuel %): Apex $210.00, Meridian $225.70, Northbridge $239.85, Summit $254.10). Sample saving = bringing each curbside LTL shipment down to the best carrier's cost, shown as a % of curbside LTL base + fuel. Action: use the best minimum as the benchmark to renegotiate the others (don't simply move volume to Apex: it has its own billing and damage issues).
+3. **Stop incidental leakage before payment**: duplicates + disallowed accessorials as a % of billed spend.
 
 ## Summary tab
 

@@ -133,7 +133,7 @@ def test_damage_driven_return_share(full):
 
 
 def test_cost_recommendations(data, full):
-    northbridge, minimum, leakage = audit.cost_recommendations(data, full, annual_spend=10_000_000)
+    northbridge, minimum, leakage = audit.cost_recommendations(data, full)
     assert northbridge["sample_usd"] == pytest.approx(1034.35)
     assert "5 of 5" in northbridge["finding"]
     assert minimum["finding"].startswith("9 of 9 per-weight LTL invoices")
@@ -142,7 +142,11 @@ def test_cost_recommendations(data, full):
     assert minimum["sample_usd"] == pytest.approx(75.50)
     assert leakage["sample_usd"] == pytest.approx(317.50)
     for rec in (northbridge, minimum, leakage):
-        assert rec["owner"] and rec["measure"] and rec["annual_usd"] > 0
+        assert rec["owner"] and rec["measure"] and rec["share_pct"] > 0
+        assert "annual_usd" not in rec
+    assert northbridge["share_pct"] == pytest.approx(39.3)
+    assert minimum["share_pct"] == pytest.approx(6.7)
+    assert leakage["share_pct"] == pytest.approx(7.8)
 
 
 def test_priority_summary_adds_up_to_total_leakage(full):
@@ -164,3 +168,8 @@ def test_answer_key_found_all_plus_more(full):
 
 def test_time_saved():
     assert audit.time_saved(13, 5) == {"manual_minutes": 65, "hours_per_1000": 83.3}
+
+
+def test_liftgate_allowed_on_any_home_delivery():
+    assert audit.accessorial_allowed("Liftgate", 120, "Curbside") == (True, "")
+    assert audit.accessorial_allowed("Liftgate", 240, "White-Glove") == (True, "")
