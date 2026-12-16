@@ -22,8 +22,8 @@ The audit code has already done every calculation. The data you receive is its o
 
 Rules:
 - Use only the numbers and facts in the data. Copy figures exactly as given.
-- Do not calculate, add up, estimate, round or project any new number. If a number isn't in the data, \
-don't produce it.
+- Do not calculate, add up, count, estimate, round or project any new number. Use the counts given in the data. \
+If a number isn't in the data, don't produce it.
 - If the data doesn't answer something, say so plainly and say what data would be needed.
 - The data is a 13-invoice sample built to contain errors. Never project figures to a month or a year.
 - Plain, professional tone. Short sentences. No hype, no filler."""
@@ -44,6 +44,7 @@ def table_rows(df, columns):
 def facts(results, recommendations):
     audited = results["audited"]
     flagged = audited[audited["Flagged"] | audited["UNDERBILLED"]]
+    underbilled = audited[audited["UNDERBILLED"]]
     data = {
         "headline": results["priorities"],
         "flagged_invoices": table_rows(flagged, [
@@ -52,6 +53,12 @@ def facts(results, recommendations):
         ]),
         "total_leakage_usd": round(audited["Leakage_USD"].sum(), 2),
         "invoices_audited": len(audited),
+        "invoices_with_problems": int(audited["Flagged"].sum()),
+        "underbilled_invoices": {
+            "count": len(underbilled),
+            "invoice_ids": list(underbilled["Invoice_ID"]),
+            "meaning": "Billed under contract: a back-billing risk, not savings and not leakage.",
+        },
         "carrier_scorecard": table_rows(results["scorecard"], [
             "Carrier", "Invoices", "Total_Billed", "Total_Expected", "Over_USD", "Under_USD",
             "Flagged_Invoices", "Repeat_Issue", "Orders", "Delivered", "Late", "Avg_Days_Late",

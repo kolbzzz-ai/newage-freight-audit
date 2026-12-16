@@ -15,6 +15,10 @@ def test_facts_contain_only_computed_results():
     assert facts["total_leakage_usd"] == 1390.25
     assert {row["Invoice_ID"] for row in facts["flagged_invoices"]} >= {"INV-88009", "INV-88008-B"}
     assert facts["headline"]["top_carrier"] == "Northbridge Carriers"
+    # Counts come from the code, so Claude never has to count rows itself.
+    assert facts["invoices_with_problems"] == 9
+    assert facts["underbilled_invoices"]["count"] == 4
+    assert facts["underbilled_invoices"]["invoice_ids"] == ["INV-88001", "INV-88006", "INV-88008", "INV-88011"]
     # NewAge's raw Notes (the answer key) are never sent to Claude.
     assert "Notes" not in json.dumps(facts)
     for note in data["invoices"]["Notes"].dropna():
