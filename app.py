@@ -19,7 +19,8 @@ import charts
 import rules
 
 PROBLEM_COLOR = "background-color: rgba(208, 59, 59, 0.18)"
-INFO_COLOR = "background-color: rgba(250, 178, 25, 0.20)"
+WATCH_COLOR = "background-color: rgba(250, 178, 25, 0.20)"  # amber: worth watching (elevated damage)
+UNDER_COLOR = "background-color: rgba(12, 163, 12, 0.16)"   # green: billed under contract, not overpaying
 MONEY = "${:,.2f}"
 
 
@@ -40,7 +41,7 @@ ISSUES = {
     "Peer mismatch": "PEER_MISMATCH",
     "Under contract (info)": "UNDERBILLED",
 }
-BADGE_COLOR = {flag: "red" for flag in audit.PROBLEM_FLAGS} | {"UNDERBILLED": "orange"}
+BADGE_COLOR = {flag: "red" for flag in audit.PROBLEM_FLAGS} | {"UNDERBILLED": "green"}
 
 
 # --- Helpers -----------------------------------------------------------------
@@ -52,12 +53,12 @@ def load_results():
     return data, audit.run_audit(data)
 
 
-# Color whole rows: red where `problem` is true, amber where `info` is true.
-def highlight_rows(table, problem, info=None):
+# Color whole rows: red where `problem` is true, and `info_color` where `info` is true.
+def highlight_rows(table, problem, info=None, info_color=WATCH_COLOR):
     def colors(_):
         styles = pd.DataFrame("", index=table.index, columns=table.columns)
         if info is not None:
-            styles.loc[info[info].index, :] = INFO_COLOR
+            styles.loc[info[info].index, :] = info_color
         styles.loc[problem[problem].index, :] = PROBLEM_COLOR
         return styles
     return table.style.apply(colors, axis=None)
@@ -232,7 +233,7 @@ def pick_invoice_from_table():
         st.session_state["invoice"] = st.session_state["shown_invoices"][rows[0]]
 
 
-# The red/amber badges and reasons for one invoice.
+# The red/green badges and reasons for one invoice.
 def show_invoice_issues(row):
     flags = [flag for flag in audit.FLAG_COLUMNS if row[flag]]
     if not flags:
@@ -277,8 +278,9 @@ def invoice_audit_tab(results):
     if flagged_only:
         shown = shown[shown["Flagged"]]
     st.session_state["shown_invoices"] = list(shown["Invoice_ID"])
-    st.caption(f"{len(shown)} invoices · red = NewAge may be paying too much · amber = billed under contract "
-               "(back-billing risk) · click a row to inspect it above · the audit never reads the Notes column")
+    st.caption(f"{len(shown)} invoices · red = NewAge may be paying too much · green = billed under contract, "
+               "so no overpayment (the carrier could still send a correction bill) "
+               "· click a row to inspect it above · the audit never reads the Notes column")
     show_invoice_table(shown)
 
 
@@ -296,7 +298,7 @@ def show_invoice_table(shown):
     flagged = shown["Flagged"].reset_index(drop=True)
     underbilled = shown["UNDERBILLED"].reset_index(drop=True)
     money = ["Base", "Fuel", "Allowed accessorial", "Expected", "Billed", "Variance $", "Leakage"]
-    styled = highlight_rows(table, flagged, underbilled).format(
+    styled = highlight_rows(table, flagged, underbilled, UNDER_COLOR).format(
         {**{c: MONEY for c in money}, "Variance $": signed_money, "Variance %": "{:+.1f}%", "Weight (lb)": "{:g}"}
     )
     st.dataframe(styled, hide_index=True, width="stretch", key="invoice_table",
@@ -367,7 +369,7 @@ def show_carrier_detail(results, carrier):
         table = invoices[["Invoice_ID", "Expected_Total", "Billed_Amount", "Leakage_USD", "Reason"]].rename(
             columns={"Invoice_ID": "Invoice", "Expected_Total": "Expected", "Billed_Amount": "Billed",
                      "Leakage_USD": "Leakage"})
-        st.dataframe(highlight_rows(table, invoices["Flagged"], invoices["UNDERBILLED"]).format(
+        st.dataframe(highlight_rows(table, invoices["Flagged"], invoices["UNDERBILLED"], UNDER_COLOR).format(
             {"Expected": MONEY, "Billed": MONEY, "Leakage": MONEY}),
             hide_index=True, width="stretch")
     with right:

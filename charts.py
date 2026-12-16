@@ -1,7 +1,7 @@
 """Chart builders for the app (Plotly).
 
 Drawing only: every number shown comes from audit.py. Colors follow fixed roles:
-blue/orange/aqua for categories, red/amber/green only when a color means bad/watch/good.
+blue/orange/violet for categories, red/amber/green only when a color means bad/watch/good.
 """
 
 import textwrap
@@ -11,8 +11,8 @@ import plotly.graph_objects as go
 
 import rules
 
-# Categorical slots (identity), in fixed order.
-BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
+# Categorical colors (identity). Violet instead of aqua, so green only ever means "good".
+BLUE, ORANGE, VIOLET = "#2a78d6", "#eb6834", "#7a6ae0"
 # Status colors (meaning), never reused for identity.
 CRITICAL, SERIOUS, WARNING, GOOD = "#d03b3b", "#ec835a", "#fab219", "#0ca30c"
 # Neutral, readable on light and dark backgrounds.
@@ -23,7 +23,7 @@ LABEL_GRAY = "#7d7c77"
 LEAKAGE_COLORS = {
     "Over contract rate": BLUE,
     "Duplicate invoice": ORANGE,
-    "Accessorial not allowed": AQUA,
+    "Accessorial not allowed": VIOLET,
 }
 
 
@@ -86,7 +86,7 @@ def invoice_breakdown(row):
         ("Accessorial", base + fuel, acc, BLUE),
         ("Expected", 0, row["Expected_Total"], NEUTRAL),
         ("Over" if gap >= 0 else "Under", min(row["Expected_Total"], row["Billed_Amount"]), abs(gap),
-         CRITICAL if gap >= 0 else WARNING),
+         CRITICAL if gap >= 0 else GOOD),
         ("Billed", 0, row["Billed_Amount"], NEUTRAL),
     ]
     labels, bases, heights, colors = zip(*steps)
